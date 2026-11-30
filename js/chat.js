@@ -250,6 +250,16 @@
     window.SecondBrainManager?.fetchBrainList?.();
   }
 
+  function normalizeScheduleList(scheduleOrList) {
+    if (Array.isArray(scheduleOrList)) {
+      return scheduleOrList.filter((s) => s && (s.title || s.targetTitle));
+    }
+    if (scheduleOrList && typeof scheduleOrList === "object" && (scheduleOrList.title || scheduleOrList.targetTitle)) {
+      return [scheduleOrList];
+    }
+    return [];
+  }
+
   function renderCurrentThread() {
     const { messagesBox } = getChatElements();
     if (!messagesBox || !History) return;
@@ -259,7 +269,7 @@
     messagesBox.innerHTML = "";
 
     activeThread.messages.forEach((msg) => {
-      renderBubbleOnly(messagesBox, msg.role, msg.text, msg.schedule, {
+      renderBubbleOnly(messagesBox, msg.role, msg.text, msg.schedules || msg.schedule, {
         autoSyncCalendar: false,
         savedMemory: msg.savedMemory || null
       });
@@ -280,11 +290,24 @@
     return { ok: false, message: "Chưa sẵn sàng" };
   }
 
+  async function syncMultipleSchedules(scheduleList) {
+    let okCount = 0;
+    for (const item of scheduleList) {
+      const res = await syncScheduleToCalendar(item);
+      if (res && res.ok) okCount++;
+    }
+    return {
+      ok: okCount === scheduleList.length && scheduleList.length > 0,
+      okCount,
+      total: scheduleList.length
+    };
+  }
+
   async function renderBubbleOnly(
     messagesBox,
     role,
     text,
-    schedule = null,
+    scheduleOrList = null,
     { autoSyncCalendar = true, savedMemory = null } = {}
   ) {
     if (!messagesBox) return;
@@ -307,22 +330,28 @@
       `;
     }
 
-    const hasSchedule = Boolean(schedule && (schedule.title || schedule.targetTitle));
-    if (hasSchedule) {
-      const displayTitle = schedule.title || schedule.targetTitle || "Lịch làm việc";
-      const displayDate = fmtDmy(schedule.date || schedule.targetDate || "");
-      const timeRange =
-        schedule.startTime && schedule.endTime ? ` • ⏰ ${schedule.startTime} - ${schedule.endTime}` : "";
+    const scheduleList = normalizeScheduleList(scheduleOrList);
+    if (scheduleList.length > 0) {
+      const itemsPreviewHtml = scheduleList
+        .map((sc) => {
+          const displayTitle = sc.title || sc.targetTitle || "Lịch làm việc";
+          const displayDate = fmtDmy(sc.date || sc.targetDate || "");
+          const timeRange =
+            sc.startTime && sc.endTime ? ` • ⏰ ${sc.startTime} - ${sc.endTime}` : "";
+          return `<div class="draft-details" style="margin-top:3px;">• <strong>${esc(displayTitle)}</strong>${displayDate ? ` (${esc(displayDate)}${esc(timeRange)})` : ""}</div>`;
+        })
+        .join("");
+
       html += `
         <div class="schedule-draft">
-          <div>
-            <strong>📅 ${esc(displayTitle)}</strong>
-            <div class="draft-details">${displayDate ? `🗓 ${esc(displayDate)}` : ""}${esc(timeRange)}</div>
+          <div style="flex:1;min-width:0;">
+            <strong>📅 ${scheduleList.length > 1 ? `Đã tách ${scheduleList.length} đầu việc riêng lẻ:` : "Lịch làm việc:"}</strong>
+            ${itemsPreviewHtml}
           </div>
           <div class="draft-actions">
             <button type="button" class="btn btn-primary btn-sm save-gcal-btn" ${
               autoSyncCalendar ? "disabled" : ""
-            }>${autoSyncCalendar ? "Đang đồng bộ..." : "+ Đồng bộ lại"}</button>
+            }>${autoSyncCalendar ? `Đang đồng bộ ${scheduleList.length} việc...` : "+ Đồng bộ lại"}</button>
           </div>
         </div>
       `;
@@ -332,12 +361,14 @@
     messagesBox.appendChild(row);
     messagesBox.scrollTop = messagesBox.scrollHeight;
 
-    if (hasSchedule) {
+    if (scheduleList.length > 0) {
       const saveBtn = row.querySelector(".save-gcal-btn");
       if (autoSyncCalendar) {
-        const result = await syncScheduleToCalendar(schedule);
+        const result = await syncMultipleSchedules(scheduleList);
         if (saveBtn) {
-          saveBtn.textContent = result.ok ? `✓ ${result.message}` : result.message || "+ Thử đồng bộ lại";
+          saveBtn.textContent = result.ok
+            ? `✓ Đã lưu ${result.okCount}/${result.total} việc`
+            : `Đã lưu ${result.okCount}/${result.total} (Thử lại)`;
           saveBtn.disabled = result.ok;
         }
       }
@@ -345,8 +376,10 @@
         saveBtn.addEventListener("click", async () => {
           saveBtn.disabled = true;
           saveBtn.textContent = "Đang xử lý...";
-          const retry = await syncScheduleToCalendar(schedule);
-          saveBtn.textContent = retry.ok ? `✓ ${retry.message}` : retry.message;
+          const retry = await syncMultipleSchedules(scheduleList);
+          saveBtn.textContent = retry.ok
+            ? `✓ Đã lưu ${retry.okCount}/${retry.total} việc`
+            : `Đã lưu ${retry.okCount}/${retry.total} (Thử lại)`;
           saveBtn.disabled = retry.ok;
         });
       }
@@ -395,18 +428,23 @@
       });
 
       const replyText = data.reply || "Xin lỗi, trợ lý AI chưa thể phản hồi lúc này.";
-      const scheduleObj = data.schedule || null;
+      const schedulesList =
+        Array.isArray(data.schedules) && data.schedules.length > 0
+          ? data.schedules
+          : data.schedule
+          ? [data.schedule]
+          : [];
       const savedMemory = data.savedMemory || null;
 
       if (History) {
-        History.appendMessageToActive("bot", replyText, scheduleObj);
+        History.appendMessageToActive("bot", replyText, schedulesList[0] || null);
         ensureHistoryToolbar();
       }
       if (savedMemory && window.SecondBrainManager?.fetchBrainList) {
         window.SecondBrainManager.fetchBrainList();
       }
 
-      await renderBubbleOnly(messagesBox, "bot", replyText, scheduleObj, {
+      await renderBubbleOnly(messagesBox, "bot", replyText, schedulesList, {
         autoSyncCalendar: true,
         savedMemory
       });
