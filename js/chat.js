@@ -23,19 +23,28 @@
     return { card, form, input, sendBtn, messagesBox };
   }
 
+  function autoResizeTextarea(ta) {
+    if (!ta || ta.tagName !== "TEXTAREA") return;
+    ta.style.height = "auto";
+    const nextHeight = Math.min(220, Math.max(54, ta.scrollHeight));
+    ta.style.height = `${nextHeight}px`;
+  }
+
   function ensureMultilineChatInput(input) {
-    if (!input || input.tagName === "TEXTAREA") return input;
+    if (!input) return null;
+    if (input.tagName === "TEXTAREA") {
+      autoResizeTextarea(input);
+      return input;
+    }
     const ta = document.createElement("textarea");
     ta.id = input.id || "chatInput";
     ta.className = input.className || "chat-input";
     ta.rows = 2;
-    ta.style.resize = "vertical";
-    ta.style.minHeight = "44px";
-    ta.style.maxHeight = "130px";
     if (input.placeholder) ta.placeholder = input.placeholder;
     if (input.autocomplete) ta.autocomplete = input.autocomplete;
     ta.value = input.value || "";
     input.replaceWith(ta);
+    autoResizeTextarea(ta);
     return ta;
   }
 
@@ -403,6 +412,7 @@
 
     isSending = true;
     input.value = "";
+    autoResizeTextarea(input);
     const oldBtnHtml = sendBtn ? sendBtn.innerHTML : "";
     if (sendBtn) {
       sendBtn.disabled = true;
@@ -459,8 +469,16 @@
         sendBtn.innerHTML = oldBtnHtml || "Gửi →";
       }
       input.focus();
+      autoResizeTextarea(input);
     }
   }
+
+  document.addEventListener("input", (e) => {
+    const ta = e.target.closest("#chatInput, #aiInput, .chat-input");
+    if (ta && ta.tagName === "TEXTAREA") {
+      autoResizeTextarea(ta);
+    }
+  });
 
   document.addEventListener(
     "submit",
@@ -639,7 +657,9 @@
   });
 
   document.addEventListener("focusin", (e) => {
-    if (e.target.matches("#chatInput, #aiInput, .chat-input")) {
+    const inp = e.target.closest("#chatInput, #aiInput, .chat-input");
+    if (inp) {
+      autoResizeTextarea(inp);
       setTimeout(() => {
         const box = document.querySelector("#chatMessages, #aiMessages, .chat-messages");
         if (box) box.scrollTop = box.scrollHeight;
