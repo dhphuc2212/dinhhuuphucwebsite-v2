@@ -23,6 +23,22 @@
     return { card, form, input, sendBtn, messagesBox };
   }
 
+  function ensureMultilineChatInput(input) {
+    if (!input || input.tagName === "TEXTAREA") return input;
+    const ta = document.createElement("textarea");
+    ta.id = input.id || "chatInput";
+    ta.className = input.className || "chat-input";
+    ta.rows = 2;
+    ta.style.resize = "vertical";
+    ta.style.minHeight = "44px";
+    ta.style.maxHeight = "130px";
+    if (input.placeholder) ta.placeholder = input.placeholder;
+    if (input.autocomplete) ta.autocomplete = input.autocomplete;
+    ta.value = input.value || "";
+    input.replaceWith(ta);
+    return ta;
+  }
+
   function closeMobileDrawer(shouldRender = false) {
     isMobileDrawerOpen = false;
     drawerLockUntil = Date.now() + 400;
@@ -54,9 +70,10 @@
   }
 
   function ensureWorkspaceLayout() {
-    const { card, form, messagesBox } = getChatElements();
+    const { card, form, input, messagesBox } = getChatElements();
     if (!card || !messagesBox || !form) return null;
 
+    ensureMultilineChatInput(input);
     card.querySelector("#aiHistoryBar")?.remove();
 
     let workspace = card.querySelector("#aiChatWorkspace");
@@ -573,6 +590,7 @@
       return;
     }
 
+    // Shift + Enter xuống dòng tự nhiên; Enter đơn gửi tin nhắn
     if (e.key === "Enter" && !e.shiftKey) {
       const input = e.target.closest("#chatInput, #aiInput, .chat-input");
       if (input) {
