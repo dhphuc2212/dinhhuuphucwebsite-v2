@@ -568,6 +568,39 @@ window.GoogleCalendarManager = (function () {
         saveChecklist();
         refreshView();
       }
+      return;
+    }
+
+    const editSubtaskBtn = e.target.closest(".dhp-edit-subtask-btn");
+    if (editSubtaskBtn) {
+      e.preventDefault();
+      const evId = editSubtaskBtn.dataset.eventId;
+      const idx = Number(editSubtaskBtn.dataset.taskIdx);
+      const item = checklistState[evId]?.[idx];
+      if (!item) return;
+      const updatedText = window.prompt("Chỉnh sửa đầu việc chuẩn bị:", item.text || "");
+      if (updatedText !== null && updatedText.trim()) {
+        item.text = updatedText.trim();
+        saveChecklist();
+        notify("Đã cập nhật đầu việc chuẩn bị.");
+        refreshView();
+      }
+      return;
+    }
+
+    const delSubtaskBtn = e.target.closest(".dhp-del-subtask-btn");
+    if (delSubtaskBtn) {
+      e.preventDefault();
+      const evId = delSubtaskBtn.dataset.eventId;
+      const idx = Number(delSubtaskBtn.dataset.taskIdx);
+      if (!checklistState[evId]?.[idx]) return;
+      checklistState[evId].splice(idx, 1);
+      if (checklistState[evId].length === 0) delete checklistState[evId];
+      saveChecklist();
+      notify("Đã xóa đầu việc chuẩn bị.");
+      refreshView();
+      return;
+      }
     }
   });
 
