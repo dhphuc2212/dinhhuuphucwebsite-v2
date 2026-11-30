@@ -116,28 +116,33 @@ window.CalendarRenderer = (function () {
         (c) =>
           `<option value="${H.escapeHtml(c.key)}" ${
             sortCategoryFilter.toLowerCase() === c.key.toLowerCase() ? "selected" : ""
-          }>Lọc: ${H.escapeHtml(c.key)}</option>`
+          }>Mục: ${H.escapeHtml(c.key)}</option>`
       )
     ].join("");
 
     let html = `
       <div class="dhp-agenda-wrap">
-        <div class="dhp-day-toolbar">
-          <div class="dhp-nav-group">
-            <button type="button" class="btn btn-outline btn-sm" id="calPrevDayBtn">← Hôm qua</button>
-            <div class="dhp-date-title-box">
-              <span>${H.escapeHtml(H.formatDisplayDate(selectedDateStr))}</span>
-              <input type="date" id="calDatePickerInput" class="dhp-date-picker" value="${selectedDateStr}" title="Chọn ngày bất kỳ" />
+        <div class="dhp-day-toolbar" style="flex-direction:column;align-items:stretch;gap:10px;">
+          <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;">
+            <div class="dhp-nav-group">
+              <button type="button" class="btn btn-outline btn-sm" id="calPrevDayBtn">← Hôm qua</button>
+              <div class="dhp-date-title-box">
+                <span>${H.escapeHtml(H.formatDisplayDate(selectedDateStr))}</span>
+                <input type="date" id="calDatePickerInput" class="dhp-date-picker" value="${selectedDateStr}" title="Chọn ngày bất kỳ" />
+              </div>
+              ${!isToday ? `<button type="button" class="btn btn-outline btn-sm" id="calTodayBtn">Về hôm nay</button>` : ""}
             </div>
-            ${!isToday ? `<button type="button" class="btn btn-outline btn-sm" id="calTodayBtn">Về hôm nay</button>` : ""}
+            <button type="button" class="btn btn-outline btn-sm" id="calNextDayBtn">Ngày mai →</button>
           </div>
-          <div class="dhp-nav-right">
+
+          <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding-top:8px;border-top:1px solid #e2e8f0;">
             <select id="calSortCategorySelect" class="dhp-date-picker" title="Sắp xếp hoặc lọc theo nhãn">
               ${sortOptionsHtml}
             </select>
-            <button type="button" class="btn btn-outline btn-sm" id="calCarryOverBtn" title="Kéo việc chưa hoàn thành từ ngày hôm trước">↪ Dồn việc dở</button>
-            <button type="button" class="btn btn-primary btn-sm" id="calOpenManualCreateBtn">+ Thêm lịch</button>
-            <button type="button" class="btn btn-outline btn-sm" id="calNextDayBtn">Ngày mai →</button>
+            <div class="dhp-nav-right">
+              <button type="button" class="btn btn-outline btn-sm" id="calCarryOverBtn" title="Kéo việc chưa hoàn thành từ ngày hôm trước">↪ Dồn việc dở</button>
+              <button type="button" class="btn btn-primary btn-sm" id="calOpenManualCreateBtn">+ Thêm lịch</button>
+            </div>
           </div>
         </div>
 
@@ -182,9 +187,22 @@ window.CalendarRenderer = (function () {
 
     html += `<div class="dhp-timeline-list">`;
     let nowDividerInserted = false;
+    let lastGroupLabel = "";
     const showNowDivider = isToday && sortCategoryFilter === "ALL";
 
     timedItems.forEach((ev, idx) => {
+      if (sortCategoryFilter === "SORT_BY_TAG" && ev.cat.label !== lastGroupLabel) {
+        lastGroupLabel = ev.cat.label;
+        const groupCount = timedItems.filter((it) => it.cat.label === lastGroupLabel).length;
+        html += `
+          <div style="display:flex;align-items:center;gap:10px;margin:14px 0 6px;">
+            <span class="dhp-badge ${ev.cat.badgeCls}" style="font-size:0.78rem;padding:4px 10px;">${H.escapeHtml(
+              lastGroupLabel
+            )} (${groupCount})</span>
+            <div style="flex:1;height:1px;background:#e2e8f0;"></div>
+          </div>`;
+      }
+
       const startMs = ev.startDt.getTime();
       const endMs = ev.endDt.getTime();
       const done = isEventCompleted(ev);
