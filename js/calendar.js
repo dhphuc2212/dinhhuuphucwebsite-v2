@@ -307,7 +307,14 @@ window.GoogleCalendarManager = (function () {
   function startLiveClock() {
     if (liveTickTimer) clearInterval(liveTickTimer);
     liveTickTimer = setInterval(() => {
-      if (selectedDateStr === H.getTodayStr() && cachedEvents.length > 0 && !editingEventId && !manualCreateDraft) {
+      const realToday = H.getTodayStr();
+      // Nếu qua 24h sang ngày mới thực tế khi đang mở trang, tự động cập nhật sang ngày mới & dồn việc hôm trước
+      if (selectedDateStr < realToday && !editingEventId && !manualCreateDraft) {
+        selectedDateStr = realToday;
+        loadEvents({ skipRefresh: true });
+        return;
+      }
+      if (selectedDateStr === realToday && cachedEvents.length > 0 && !editingEventId && !manualCreateDraft) {
         refreshView();
       }
     }, 60000);
@@ -315,6 +322,13 @@ window.GoogleCalendarManager = (function () {
 
   async function carryOverUnfinishedFromPrevDay(targetDateStr, currentDayEvents, { manualTrigger = false } = {}) {
     if (isCarryingOver) return false;
+
+    // Nút Ngày mai / Hôm qua chỉ dùng để xem lịch; chỉ tự động dồn khi đang ở ngày hôm nay thực tế (sau 24h ngày hôm trước)
+    const realToday = H.getTodayStr();
+    if (!manualTrigger && targetDateStr !== realToday) {
+      return false;
+    }
+
     const prevDateStr = H.shiftDateStr(targetDateStr, -1);
     if (!prevDateStr || prevDateStr >= targetDateStr) return false;
 
@@ -395,7 +409,7 @@ window.GoogleCalendarManager = (function () {
       }
 
       if (movedCount > 0) {
-        notify(`↪ Đã tự động chuyển ${movedCount} công việc/mục chưa xong từ ${Renderer.formatIsoToDmy(prevDateStr)}!`);
+        notify(`↪ Đã tự động chuyển ${movedCount} công việc chưa xong từ ngày ${Renderer.formatIsoToDmy(prevDateStr)} sang hôm nay!`);
         return true;
       }
       return false;
@@ -597,6 +611,7 @@ window.GoogleCalendarManager = (function () {
     if (e.target.closest("#refreshCalendarBtn")) { e.preventDefault(); loadEvents(); return; }
     if (e.target.closest("#calCarryOverBtn")) { e.preventDefault(); loadEvents({ manualCarryOver: true }); return; }
 
+    // Nút Hôm qua / Ngày mai chỉ dùng để xem lịch
     if (e.target.closest("#calPrevDayBtn")) { editingEventId = null; manualCreateDraft = null; selectedDateStr = H.shiftDateStr(selectedDateStr, -1); loadEvents(); return; }
     if (e.target.closest("#calNextDayBtn")) { editingEventId = null; manualCreateDraft = null; selectedDateStr = H.shiftDateStr(selectedDateStr, 1); loadEvents(); return; }
     if (e.target.closest("#calTodayBtn")) { editingEventId = null; manualCreateDraft = null; selectedDateStr = H.getTodayStr(); loadEvents(); return; }
