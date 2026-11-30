@@ -57,7 +57,8 @@ window.CalendarRenderer = (function () {
     if (!container) return;
 
     const weatherInfo = await H.fetchWeatherForDate(selectedDateStr);
-    const isToday = selectedDateStr === H.getTodayStr();
+    const todayStr = H.getTodayStr();
+    const isToday = selectedDateStr === todayStr;
     const nowMs = Date.now();
 
     const allDayItems = [];
@@ -160,16 +161,21 @@ window.CalendarRenderer = (function () {
       }
 
       let stateClass = "is-upcoming";
+      let isOverdue = false;
+
       if (done) {
-        stateClass = "is-past is-done";
+        stateClass = "is-done";
       } else if (isToday) {
-        if (nowMs >= endMs) stateClass = "is-past";
-        else if (nowMs >= startMs && nowMs < endMs) {
+        if (nowMs >= endMs) {
+          stateClass = "is-overdue";
+          isOverdue = true;
+        } else if (nowMs >= startMs && nowMs < endMs) {
           stateClass = "is-now";
           nowDividerInserted = true;
         }
-      } else if (selectedDateStr < H.getTodayStr()) {
-        stateClass = "is-past";
+      } else if (selectedDateStr < todayStr) {
+        stateClass = "is-overdue";
+        isOverdue = true;
       }
 
       const startStr = ev.startDt.toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" });
@@ -190,6 +196,8 @@ window.CalendarRenderer = (function () {
       let statusBadge = "";
       if (done) {
         statusBadge = `<span class="dhp-badge dhp-badge-done">✓ Đã hoàn thành</span>`;
+      } else if (isOverdue) {
+        statusBadge = `<span class="dhp-badge dhp-badge-overdue">⏰ Trễ hạn</span>`;
       } else if (stateClass === "is-now") {
         const minsLeft = Math.max(1, Math.round((endMs - nowMs) / 60000));
         statusBadge = `<span class="dhp-badge dhp-badge-now">🔥 ĐANG DIỄN RA • Còn ${minsLeft}p</span>`;
@@ -253,7 +261,7 @@ window.CalendarRenderer = (function () {
         <div class="dhp-tl-row ${stateClass}">
           <div class="dhp-tl-time">
             <div>${startStr} – ${endStr}</div>
-            <span class="dhp-tl-dur">${done ? "Đã hoàn thành" : durationStr}</span>
+            <span class="dhp-tl-dur">${done ? "Đã hoàn thành" : isOverdue ? "Trễ hạn" : durationStr}</span>
           </div>
           <div class="dhp-tl-axis">
             <div class="dhp-tl-dot"></div>
