@@ -208,12 +208,18 @@ window.CalendarRenderer = (function () {
       const tasksHtml = tasks
         .map(
           (t, tIdx) => `
-          <label class="dhp-subtask-item ${t.done ? "done" : ""}">
-            <input type="checkbox" class="dhp-task-checkbox" data-event-id="${safeId}" data-task-idx="${tIdx}" ${
-              t.done ? "checked" : ""
-            } />
-            <span>${H.escapeHtml(t.text)}</span>
-          </label>`
+          <div class="dhp-subtask-row" style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+            <label class="dhp-subtask-item ${t.done ? "done" : ""}" style="flex:1;min-width:0;">
+              <input type="checkbox" class="dhp-task-checkbox" data-event-id="${safeId}" data-task-idx="${tIdx}" ${
+                t.done ? "checked" : ""
+              } />
+              <span>${H.escapeHtml(t.text)}</span>
+            </label>
+            <div style="display:inline-flex;align-items:center;gap:4px;flex-shrink:0;">
+              <button type="button" class="btn btn-outline btn-sm dhp-edit-subtask-btn" data-event-id="${safeId}" data-task-idx="${tIdx}" style="padding:1px 7px;font-size:0.72rem;">Sửa</button>
+              <button type="button" class="btn btn-outline btn-sm dhp-del-subtask-btn" data-event-id="${safeId}" data-task-idx="${tIdx}" style="padding:1px 7px;font-size:0.72rem;">Xóa</button>
+            </div>
+          </div>`
         )
         .join("");
 
