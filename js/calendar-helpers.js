@@ -1,6 +1,14 @@
 window.CalendarHelpers = (function () {
   let weatherCache = null;
 
+  const AVAILABLE_CATEGORIES = [
+    { key: "Ưu tiên", cls: "dhp-tag-urgent", badgeCls: "dhp-badge-cat-urgent", order: 1 },
+    { key: "Công Việc", cls: "dhp-tag-work", badgeCls: "dhp-badge-cat-work", order: 2 },
+    { key: "Gạo Ông Du", cls: "dhp-tag-business", badgeCls: "dhp-badge-cat-business", order: 3 },
+    { key: "CFR", cls: "dhp-tag-cfr", badgeCls: "dhp-badge-cat-cfr", order: 4 },
+    { key: "Cá nhân", cls: "dhp-tag-personal", badgeCls: "dhp-badge-cat-personal", order: 5 }
+  ];
+
   function escapeHtml(str = "") {
     return String(str)
       .replace(/&/g, "&amp;")
@@ -58,24 +66,53 @@ window.CalendarHelpers = (function () {
     return `${m[1].padStart(2, "0")}:${m[2]}`;
   }
 
-  // Chỉnh sửa danh sách từ khóa phân loại nhãn màu tại đây
-  function classifyEvent(summary = "", description = "") {
+  function getCategoryMeta(label = "Cá nhân") {
+    const clean = String(label || "Cá nhân").trim();
+    const found = AVAILABLE_CATEGORIES.find((c) => c.key.toLowerCase() === clean.toLowerCase());
+    if (found) {
+      return {
+        key: found.key,
+        cls: found.cls,
+        badgeCls: found.badgeCls,
+        label: found.key,
+        order: found.order
+      };
+    }
+    return {
+      key: clean,
+      cls: "dhp-tag-work",
+      badgeCls: "dhp-badge-cat-work",
+      label: clean,
+      order: 6
+    };
+  }
+
+  function autoDetectCategory(summary = "", description = "") {
     const text = `${summary} ${description}`.toLowerCase();
-    if (/gấp|khẩn|hợp đồng|chốt|deadline|hạn chót|quan trọng|thanh toán/.test(text)) {
-      return { cls: "dhp-tag-urgent", badgeCls: "dhp-badge-cat-urgent", label: "Ưu tiên" };
+    if (/gấp|khẩn|hợp đồng|chốt|deadline|hạn chót|quan trọng|thanh toán|ưu tiên/.test(text)) {
+      return "Ưu tiên";
     }
-    if (/gạo|ông du|st25|lứt|nếp|lài|kho|giao hàng|logistics|đơn hàng|nhập|xuất|khách|đại lý|lotte|aeon/.test(text)) {
-      return { cls: "dhp-tag-business", badgeCls: "dhp-badge-cat-business", label: "Gạo Ông Du" };
+    if (/\bcfr\b|c&f|sắc màu|áo|sơ mi|đại lý/.test(text)) {
+      return "CFR";
     }
-    if (/họp|call|trao đổi|gặp|báo cáo|làm việc|meeting/.test(text)) {
-      return { cls: "dhp-tag-meeting", badgeCls: "dhp-badge-cat-meeting", label: "Lịch hẹn" };
+    if (/gạo|ông du|st25|lứt|nếp|lài|kho|giao hàng|logistics|đơn|nhập|xuất|khách|lotte|aeon|mega|finelife|bách hóa xanh|bhx|pxk|hóa đơn|viettel|ttc|fao/.test(text)) {
+      return "Gạo Ông Du";
     }
-    return { cls: "dhp-tag-personal", badgeCls: "dhp-badge-cat-personal", label: "Cá nhân" };
+    if (/họp|call|trao đổi|gặp|báo cáo|làm việc|meeting|công việc|hồ sơ/.test(text)) {
+      return "Công Việc";
+    }
+    return "Cá nhân";
+  }
+
+  function classifyEvent(summary = "", description = "", customCategory = "") {
+    const chosen = customCategory && customCategory.trim()
+      ? customCategory.trim()
+      : autoDetectCategory(summary, description);
+    return getCategoryMeta(chosen);
   }
 
   async function fetchWeatherForDate(dateStr) {
     try {
-      // Tọa độ TP.HCM (10.8231, 106.6297) — Open-Meteo miễn phí không cần API Key
       if (!weatherCache || Date.now() - weatherCache.fetchedAt > 30 * 60 * 1000) {
         const res = await fetch(
           "https://api.open-meteo.com/v1/forecast?latitude=10.8231&longitude=106.6297&hourly=temperature_2m,precipitation_probability,weathercode&timezone=Asia%2FHo_Chi_Minh&forecast_days=7"
@@ -120,12 +157,15 @@ window.CalendarHelpers = (function () {
   }
 
   return {
+    AVAILABLE_CATEGORIES,
     escapeHtml,
     getTodayStr,
     shiftDateStr,
     formatDisplayDate,
     formatDuration,
     normalizeTime,
+    getCategoryMeta,
+    autoDetectCategory,
     classifyEvent,
     fetchWeatherForDate
   };
