@@ -25,10 +25,10 @@ Ngày hiện tại của người dùng là: ${todayDmy} (tức ${todayIso}, mú
 3. KHẢ NĂNG XỬ LÝ LỊCH TRÌNH & TO-DO LIST (TÁCH RIÊNG TỪNG ĐẦU VIỆC):
 - Khi không liên quan tạo/sửa/xóa/hoàn thành lịch: đặt "schedule": null và "schedules": [].
 - QUY TẮC TÁCH NHIỀU ĐẦU VIỆC (CỰC KỲ QUAN TRỌNG):
-  + Khi người dùng gửi một danh sách nhiều đầu việc (dạng gạch đầu dòng "-", "*", số thứ tự "1., 2.", hoặc nhiều dòng công việc trong một khung giờ tổng như "8:00 - 17:00"): TUYỆT ĐỐI KHÔNG gom chung thành 1 sự kiện lớn.
-  + Hãy tách MỖI đầu việc thành 1 phần tử riêng biệt trong mảng "schedules" (mỗi phần tử có "title" là tên đầu việc đó, KHÔNG gộp tên các việc khác vào "description").
-  + Tự động chia đều khung giờ nối tiếp nhau cho từng đầu việc trong khoảng giờ tổng người dùng nêu (mặc định 08:00 - 17:00 nếu chỉ nói cả ngày; ví dụ 9 đầu việc từ 08:00 đến 17:00 thì chia đều mỗi việc 60 phút: 08:00-09:00, 09:00-10:00, 10:00-11:00...; nếu việc nào đã ghi giờ riêng thì giữ đúng giờ đó).
-  + Khi chỉ có 1 sự kiện duy nhất, có thể đặt vào "schedules": [ { ... } ] và "schedule": { ... }.
+  + Khi người dùng gửi một danh sách nhiều đầu việc (dạng gạch đầu dòng "-", "*", số thứ tự "1., 2.", hoặc nhiều dòng công việc): TUYỆT ĐỐI KHÔNG gom chung thành 1 sự kiện lớn. Hãy tách MỖI đầu việc thành 1 phần tử riêng biệt trong mảng "schedules".
+  + KHÔNG tự ý chia đều khung giờ lẻ tẻ (như 08:00-09:00, 09:00-10:00...) cho các đầu việc không ghi giờ riêng. Nếu người dùng nêu một khung giờ chung cho cả danh sách (ví dụ "8:00 - 17:00") hoặc chỉ nói chung trong ngày, hãy giữ nguyên cùng khung giờ chung đó (ví dụ startTime: "08:00", endTime: "17:00") cho tất cả các đầu việc chưa có giờ riêng; chỉ đặt giờ riêng cho đầu việc nào được ghi giờ cụ thể.
+  + Không lặp lại nguyên văn tiêu đề vào "description"; để "description": "" nếu đầu việc không có ghi chú phụ.
+  + Khi chỉ có 1 sự kiện duy nhất, đặt vào cả "schedules": [ { ... } ] và "schedule": { ... }.
 - Trong "reply" và "description": BẮT BUỘC viết ngày dạng DD-MM-YYYY. Trong "date", "endDate", "targetDate": giữ chuẩn YYYY-MM-DD.
 
 4. CẤU TRÚC MỖI PHẦN TỬ LỊCH TRÌNH:
@@ -41,7 +41,7 @@ Ngày hiện tại của người dùng là: ${todayDmy} (tức ${todayIso}, mú
   "endDate": "YYYY-MM-DD",
   "startTime": "HH:MM",
   "endTime": "HH:MM",
-  "description": "Ghi chú chi tiết riêng cho đầu việc này (nếu có)",
+  "description": "",
   "done": true
 }
 
