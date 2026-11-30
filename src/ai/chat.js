@@ -33,7 +33,8 @@ export async function handleChatRoutes(pathname, request, env) {
     if (!env.AI) {
       return jsonRes({
         reply: "Chưa bật binding AI trong wrangler.jsonc. Bạn kiểm tra lại cấu hình nhé!",
-        schedule: null
+        schedule: null,
+        schedules: []
       });
     }
 
@@ -61,8 +62,8 @@ export async function handleChatRoutes(pathname, request, env) {
       try {
         const result = await env.AI.run(modelName, {
           messages: conversationMsgs,
-          temperature: 0.3,
-          max_tokens: 1200
+          temperature: 0.25,
+          max_tokens: 1800
         });
 
         const parsed = extractAiPayload(result);
@@ -82,9 +83,11 @@ export async function handleChatRoutes(pathname, request, env) {
           }
         }
 
+        const schedulesList = Array.isArray(parsed.schedules) ? parsed.schedules : [];
         return jsonRes({
           reply: replyStr,
-          schedule: parsed.schedule || null,
+          schedule: schedulesList[0] || parsed.schedule || null,
+          schedules: schedulesList,
           savedMemory,
           usedMemoriesCount: relevantMemories.length,
           model: modelName
@@ -96,9 +99,10 @@ export async function handleChatRoutes(pathname, request, env) {
 
     return jsonRes({
       reply: `Hệ thống AI đang bận (${lastError}). Bạn thử lại nhé!`,
-      schedule: null
+      schedule: null,
+      schedules: []
     });
   } catch {
-    return jsonRes({ reply: "Có lỗi kết nối tới hệ thống AI.", schedule: null });
+    return jsonRes({ reply: "Có lỗi kết nối tới hệ thống AI.", schedule: null, schedules: [] });
   }
 }
