@@ -15,6 +15,7 @@ window.GoogleCalendarManager = (function () {
   let checklistState = JSON.parse(localStorage.getItem("dhp_gcal_tasks") || "{}");
   let eventDoneState = JSON.parse(localStorage.getItem("dhp_gcal_done") || "{}");
   let carryoverState = JSON.parse(localStorage.getItem("dhp_gcal_carryover") || "{}");
+  let eventTagsState = JSON.parse(localStorage.getItem("dhp_gcal_tags") || "{}");
 
   function notify(msg) {
     if (typeof window.showToast === "function") window.showToast(msg);
@@ -30,6 +31,10 @@ window.GoogleCalendarManager = (function () {
 
   function saveCarryoverState() {
     try { localStorage.setItem("dhp_gcal_carryover", JSON.stringify(carryoverState)); } catch {}
+  }
+
+  function saveTagsState() {
+    try { localStorage.setItem("dhp_gcal_tags", JSON.stringify(eventTagsState)); } catch {}
   }
 
   function getInitials(name, email) {
@@ -300,6 +305,7 @@ window.GoogleCalendarManager = (function () {
       editingEventId,
       manualCreateDraft,
       checklistState,
+      eventTagsState,
       isEventCompleted
     });
   }
@@ -308,7 +314,6 @@ window.GoogleCalendarManager = (function () {
     if (liveTickTimer) clearInterval(liveTickTimer);
     liveTickTimer = setInterval(() => {
       const realToday = H.getTodayStr();
-      // Nếu qua 24h sang ngày mới thực tế khi đang mở trang, tự động cập nhật sang ngày mới & dồn việc hôm trước
       if (selectedDateStr < realToday && !editingEventId && !manualCreateDraft) {
         selectedDateStr = realToday;
         loadEvents({ skipRefresh: true });
@@ -323,7 +328,6 @@ window.GoogleCalendarManager = (function () {
   async function carryOverUnfinishedFromPrevDay(targetDateStr, currentDayEvents, { manualTrigger = false } = {}) {
     if (isCarryingOver) return false;
 
-    // Nút Ngày mai / Hôm qua chỉ dùng để xem lịch; chỉ tự động dồn khi đang ở ngày hôm nay thực tế (sau 24h ngày hôm trước)
     const realToday = H.getTodayStr();
     if (!manualTrigger && targetDateStr !== realToday) {
       return false;
@@ -387,6 +391,11 @@ window.GoogleCalendarManager = (function () {
           if (inserted.ok && inserted.data?.id) {
             createdId = inserted.data.id;
           }
+        }
+
+        if (createdId && Array.isArray(eventTagsState[ev.id]) && eventTagsState[ev.id].length > 0) {
+          eventTagsState[createdId] = [...eventTagsState[ev.id]];
+          saveTagsState();
         }
 
         if (pendingSubtasks.length > 0 && createdId) {
@@ -478,6 +487,11 @@ window.GoogleCalendarManager = (function () {
       return false;
     }
 
+    if (res.data?.id && Array.isArray(schedule.tags) && schedule.tags.length > 0) {
+      eventTagsState[res.data.id] = schedule.tags;
+      saveTagsState();
+    }
+
     manualCreateDraft = null;
     selectedDateStr = startDate;
     notify("Đã thêm lịch làm việc vào Google Calendar!");
@@ -533,8 +547,10 @@ window.GoogleCalendarManager = (function () {
     if (res.ok) {
       delete checklistState[eventId];
       delete eventDoneState[eventId];
+      delete eventTagsState[eventId];
       saveChecklist();
       saveDoneState();
+      saveTagsState();
       if (editingEventId === eventId) editingEventId = null;
       notify(`Đã xóa "${title || "lịch trình"}" khỏi Google Calendar.`);
       await loadEvents({ skipRefresh: true });
@@ -566,6 +582,17 @@ window.GoogleCalendarManager = (function () {
   function login() {
     const cb = document.getElementById("remember60DaysCheckbox");
     Api.login(cb ? Boolean(cb.checked) : true);
+  }
+
+  function parseTagList(raw = "") {
+    return Array.from(
+      new Set(
+        String(raw || "")
+          .split(",")
+          .map((t) => t.trim().replace(/^#+/, ""))
+          .filter(Boolean)
+      )
+    );
   }
 
   document.addEventListener("click", (e) => {
@@ -611,7 +638,6 @@ window.GoogleCalendarManager = (function () {
     if (e.target.closest("#refreshCalendarBtn")) { e.preventDefault(); loadEvents(); return; }
     if (e.target.closest("#calCarryOverBtn")) { e.preventDefault(); loadEvents({ manualCarryOver: true }); return; }
 
-    // Nút Hôm qua / Ngày mai chỉ dùng để xem lịch
     if (e.target.closest("#calPrevDayBtn")) { editingEventId = null; manualCreateDraft = null; selectedDateStr = H.shiftDateStr(selectedDateStr, -1); loadEvents(); return; }
     if (e.target.closest("#calNextDayBtn")) { editingEventId = null; manualCreateDraft = null; selectedDateStr = H.shiftDateStr(selectedDateStr, 1); loadEvents(); return; }
     if (e.target.closest("#calTodayBtn")) { editingEventId = null; manualCreateDraft = null; selectedDateStr = H.getTodayStr(); loadEvents(); return; }
@@ -625,6 +651,21 @@ window.GoogleCalendarManager = (function () {
     if (e.target.closest(".dhp-manual-empty-btn")) { e.preventDefault(); openManualCreate(); return; }
     if (e.target.closest(".cancel-manual-create-btn")) { e.preventDefault(); manualCreateDraft = null; refreshView(); return; }
 
+    const presetChip = e.target.closest(".dhp-tag-preset-chip");
+    if (presetChip) {
+      e.preventDefault();
+      const wrap = presetChip.closest("#manualCreateBox, .dhp-edit-box");
+      const tagInp = wrap?.querySelector(".manual-tags-input, .edit-tags-input");
+      if (tagInp) {
+        const current = parseTagList(tagInp.value);
+        const val = presetChip.dataset.tagPreset || "";
+        const next = current.includes(val) ? current.filter((t) => t !== val) : [...current, val];
+        tagInp.value = next.join(", ");
+        presetChip.classList.toggle("active", next.includes(val));
+      }
+      return;
+    }
+
     const saveManualBtn = e.target.closest(".save-manual-create-btn");
     if (saveManualBtn) {
       e.preventDefault();
@@ -633,12 +674,14 @@ window.GoogleCalendarManager = (function () {
       if (!titleVal) { notify("Vui lòng nhập tên công việc / sự kiện."); box?.querySelector(".manual-title-input")?.focus(); return; }
       saveManualBtn.disabled = true;
       saveManualBtn.textContent = "Đang lưu...";
+      const tags = parseTagList(box.querySelector(".manual-tags-input")?.value || "");
       createEvent({
         title: titleVal,
         date: box.querySelector(".manual-date-input")?.value || selectedDateStr,
         startTime: box.querySelector(".manual-start-input")?.value || "09:00",
         endTime: box.querySelector(".manual-end-input")?.value || "10:00",
-        description: box.querySelector(".manual-desc-input")?.value.trim() || ""
+        description: box.querySelector(".manual-desc-input")?.value.trim() || "",
+        tags
       }).then((ok) => { if (!ok) { saveManualBtn.disabled = false; saveManualBtn.textContent = "Lưu vào Google Calendar"; } });
       return;
     }
@@ -654,13 +697,54 @@ window.GoogleCalendarManager = (function () {
       if (box) {
         saveEditBtn.disabled = true;
         saveEditBtn.textContent = "Đang lưu...";
-        updateEvent(saveEditBtn.dataset.eventId, {
+        const evId = saveEditBtn.dataset.eventId;
+        const nextTags = parseTagList(box.querySelector(".edit-tags-input")?.value || "");
+        if (nextTags.length > 0) eventTagsState[evId] = nextTags;
+        else delete eventTagsState[evId];
+        saveTagsState();
+
+        updateEvent(evId, {
           title: box.querySelector(".edit-title-input")?.value.trim(),
           date: box.querySelector(".edit-date-input")?.value,
           startTime: box.querySelector(".edit-start-input")?.value,
           endTime: box.querySelector(".edit-end-input")?.value,
           description: box.querySelector(".edit-desc-input")?.value.trim()
         });
+      }
+      return;
+    }
+
+    const addTagBtn = e.target.closest(".dhp-add-tag-btn");
+    if (addTagBtn) {
+      e.preventDefault();
+      const evId = addTagBtn.dataset.eventId;
+      const currentTags = eventTagsState[evId] || [];
+      const rawInput = window.prompt(
+        "Nhập tag muốn gắn cho lịch này (cách nhau bởi dấu phẩy, VD: Gạo Ông Du, Hóa đơn, Giao hàng):",
+        currentTags.join(", ")
+      );
+      if (rawInput !== null) {
+        const nextTags = parseTagList(rawInput);
+        if (nextTags.length > 0) eventTagsState[evId] = nextTags;
+        else delete eventTagsState[evId];
+        saveTagsState();
+        notify("Đã cập nhật tag cho lịch.");
+        refreshView();
+      }
+      return;
+    }
+
+    const removeTagBtn = e.target.closest(".dhp-remove-tag-btn");
+    if (removeTagBtn) {
+      e.preventDefault();
+      e.stopPropagation();
+      const evId = removeTagBtn.dataset.eventId;
+      const tagName = removeTagBtn.dataset.tagName;
+      if (Array.isArray(eventTagsState[evId])) {
+        eventTagsState[evId] = eventTagsState[evId].filter((t) => t !== tagName);
+        if (eventTagsState[evId].length === 0) delete eventTagsState[evId];
+        saveTagsState();
+        refreshView();
       }
       return;
     }
