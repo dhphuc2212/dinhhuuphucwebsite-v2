@@ -2,6 +2,10 @@
   padding: 24px 26px;
 }
 
+.ai-hub-fullwidth {
+  margin-top: 24px;
+}
+
 .ai-hub-header {
   display: flex;
   justify-content: space-between;
@@ -35,7 +39,7 @@
 .ai-chat-workspace {
   display: grid;
   grid-template-columns: 260px minmax(0, 1fr);
-  gap: 14px;
+  gap: 16px;
   align-items: stretch;
   position: relative;
 }
@@ -55,7 +59,7 @@
   border: 1px solid var(--border-color);
   border-radius: 16px;
   padding: 12px;
-  height: 520px;
+  height: 550px;
 }
 
 .ai-sidebar-top {
@@ -314,7 +318,7 @@
 }
 
 .chat-messages {
-  height: 410px;
+  height: 450px;
   overflow-y: auto;
   background: var(--bg-page);
   border: 1px solid var(--border-color);
@@ -403,17 +407,23 @@
 
 .chat-input-bar {
   display: flex;
+  align-items: flex-end;
   gap: 10px;
 }
 
 .chat-input {
   flex: 1;
-  padding: 11px 14px;
+  min-height: 54px;
+  max-height: 220px;
+  padding: 12px 14px;
   border-radius: var(--radius-md);
   border: 1px solid var(--border-color);
   background: var(--bg-page);
   font-family: inherit;
   font-size: 0.92rem;
+  line-height: 1.5;
+  resize: none;
+  overflow-y: auto;
   outline: none;
   transition: border-color 0.2s ease, background-color 0.2s ease;
 }
