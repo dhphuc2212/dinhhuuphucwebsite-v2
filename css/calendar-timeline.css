@@ -184,7 +184,6 @@
 }
 
 .dhp-tl-row.is-past .dhp-tl-card {
-  opacity: 0.68;
   background: #f8fafc;
 }
 
@@ -221,11 +220,6 @@
   font-size: 0.96rem;
   color: #0f172a;
   line-height: 1.4;
-}
-
-.dhp-tl-row.is-past .dhp-card-title {
-  text-decoration: line-through;
-  color: #64748b;
 }
 
 .dhp-badges {
@@ -392,6 +386,7 @@
     font-size: 0.78rem;
   }
 }
+
 /* Checkbox hoàn thành cho từng sự kiện chính */
 .dhp-event-title-row {
   display: flex;
@@ -406,11 +401,6 @@
   accent-color: var(--accent, #0d9488);
   cursor: pointer;
   flex-shrink: 0;
-}
-
-.dhp-tl-row.is-done .dhp-card-title {
-  text-decoration: line-through;
-  opacity: 0.65;
 }
 
 .dhp-card-actions {
@@ -465,6 +455,7 @@
   gap: 8px;
   margin-top: 4px;
 }
+
 /* Nhóm nút hành động bên phải thanh điều hướng ngày */
 .dhp-nav-right {
   display: flex;
@@ -524,4 +515,31 @@
 .dhp-badge-done {
   background: #d1fae5;
   color: #065f46;
+}
+
+/* Trạng thái trễ hạn (quá giờ nhưng chưa tick hoàn thành) — không gạch ngang chữ */
+.dhp-tl-row.is-overdue .dhp-tl-dot {
+  background: #dc2626;
+  box-shadow: 0 0 0 3px #fecaca;
+}
+
+.dhp-tl-row.is-overdue .dhp-tl-card {
+  border-color: #fca5a5;
+  background: #fffafa;
+}
+
+.dhp-badge-overdue {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+/* Chỉ gạch ngang tiêu đề khi đã tick hoàn thành */
+.dhp-tl-row.is-done .dhp-tl-card {
+  opacity: 0.72;
+  background: #f8fafc;
+}
+
+.dhp-tl-row.is-done .dhp-card-title {
+  text-decoration: line-through;
+  color: #64748b;
 }
