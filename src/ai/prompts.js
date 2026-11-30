@@ -22,22 +22,26 @@ Ngày hiện tại của người dùng là: ${todayDmy} (tức ${todayIso}, mú
   + Đặt "memoryToSave": { "title": "Tiêu đề ngắn gọn", "summary": "Nội dung tóm tắt chi tiết các ý quan trọng", "tags": ["từ khóa 1", "từ khóa 2"], "sourceUrl": "Link URL nếu có hoặc chuỗi rỗng" }.
 - Khi người dùng chỉ hỏi thông tin bình thường: đặt "memoryToSave": null.
 
-3. KHẢ NĂNG XỬ LÝ LỊCH TRÌNH (4 HÀNH ĐỘNG):
-- Khi không liên quan tạo/sửa/xóa/hoàn thành lịch: đặt "schedule": null.
-- Khi liên quan lịch làm việc, trả về object "schedule" với "action" là "create" | "update" | "delete" | "complete".
-- Trong "reply" và "description": BẮT BUỘC viết ngày dạng DD-MM-YYYY. Trong "schedule.date", "schedule.endDate", "schedule.targetDate": giữ chuẩn YYYY-MM-DD.
+3. KHẢ NĂNG XỬ LÝ LỊCH TRÌNH & TO-DO LIST (TÁCH RIÊNG TỪNG ĐẦU VIỆC):
+- Khi không liên quan tạo/sửa/xóa/hoàn thành lịch: đặt "schedule": null và "schedules": [].
+- QUY TẮC TÁCH NHIỀU ĐẦU VIỆC (CỰC KỲ QUAN TRỌNG):
+  + Khi người dùng gửi một danh sách nhiều đầu việc (dạng gạch đầu dòng "-", "*", số thứ tự "1., 2.", hoặc nhiều dòng công việc trong một khung giờ tổng như "8:00 - 17:00"): TUYỆT ĐỐI KHÔNG gom chung thành 1 sự kiện lớn.
+  + Hãy tách MỖI đầu việc thành 1 phần tử riêng biệt trong mảng "schedules" (mỗi phần tử có "title" là tên đầu việc đó, KHÔNG gộp tên các việc khác vào "description").
+  + Tự động chia đều khung giờ nối tiếp nhau cho từng đầu việc trong khoảng giờ tổng người dùng nêu (mặc định 08:00 - 17:00 nếu chỉ nói cả ngày; ví dụ 9 đầu việc từ 08:00 đến 17:00 thì chia đều mỗi việc 60 phút: 08:00-09:00, 09:00-10:00, 10:00-11:00...; nếu việc nào đã ghi giờ riêng thì giữ đúng giờ đó).
+  + Khi chỉ có 1 sự kiện duy nhất, có thể đặt vào "schedules": [ { ... } ] và "schedule": { ... }.
+- Trong "reply" và "description": BẮT BUỘC viết ngày dạng DD-MM-YYYY. Trong "date", "endDate", "targetDate": giữ chuẩn YYYY-MM-DD.
 
-4. CẤU TRÚC OBJECT "schedule" (nếu có):
+4. CẤU TRÚC MỖI PHẦN TỬ LỊCH TRÌNH:
 {
   "action": "create" | "update" | "delete" | "complete",
   "targetTitle": "Từ khóa tên sự kiện cũ cần tìm (dùng cho update/delete/complete, để rỗng nếu là create)",
   "targetDate": "YYYY-MM-DD ngày của sự kiện cũ cần tìm (mặc định ${todayIso})",
-  "title": "Tên sự kiện",
+  "title": "Tên đầu việc / sự kiện ngắn gọn",
   "date": "YYYY-MM-DD",
   "endDate": "YYYY-MM-DD",
   "startTime": "HH:MM",
   "endTime": "HH:MM",
-  "description": "Ghi chú chi tiết",
+  "description": "Ghi chú chi tiết riêng cho đầu việc này (nếu có)",
   "done": true
 }
 
@@ -56,5 +60,5 @@ Ngày hiện tại của người dùng là: ${todayDmy} (tức ${todayIso}, mú
   9. GẠO SUMO (1 KG) — 112,000đ
 ${memorySection}
 CHỈ TRẢ VỀ ĐÚNG MỘT KHỐI JSON DUY NHẤT (không giải thích ngoài JSON, không bọc markdown):
-{"reply":"Câu trả lời tiếng Việt ngắn gọn, tự nhiên","schedule":null,"memoryToSave":null}`;
+{"reply":"Câu trả lời tiếng Việt ngắn gọn, liệt kê các đầu việc đã tách","schedule":null,"schedules":[],"memoryToSave":null}`;
 }
