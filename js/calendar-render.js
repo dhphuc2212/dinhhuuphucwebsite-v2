@@ -1,6 +1,5 @@
 window.CalendarRenderer = (function () {
   const H = window.CalendarHelpers;
-  const PRESET_TAGS = ["Gạo Ông Du", "C&F Since 1981", "Kho vận", "Hóa đơn", "Giao hàng", "Ưu tiên"];
 
   function toInputTime(dateObj) {
     return `${String(dateObj.getHours()).padStart(2, "0")}:${String(dateObj.getMinutes()).padStart(2, "0")}`;
@@ -17,20 +16,12 @@ window.CalendarRenderer = (function () {
     return m ? `${m[3]}-${m[2]}-${m[1]}` : isoStr;
   }
 
-  function renderPresetTagChips(selectedTags = []) {
-    return `
-      <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;">
-        <span style="font-size:0.76rem;color:#64748b;">Gợi ý tag:</span>
-        ${PRESET_TAGS.map((t) => {
-          const active = selectedTags.includes(t);
-          return `<button type="button" class="btn btn-outline btn-sm dhp-tag-preset-chip ${
-            active ? "active" : ""
-          }" data-tag-preset="${H.escapeHtml(t)}" style="padding:2px 8px;font-size:0.74rem;border-radius:999px;">#${H.escapeHtml(
-            t
-          )}</button>`;
-        }).join("")}
-      </div>
-    `;
+  function renderCategorySelect(clsName, selectedValue = "Công Việc") {
+    const options = H.AVAILABLE_CATEGORIES.map((c) => {
+      const sel = c.key.toLowerCase() === String(selectedValue || "").toLowerCase() ? "selected" : "";
+      return `<option value="${H.escapeHtml(c.key)}" ${sel}>${H.escapeHtml(c.key)}</option>`;
+    }).join("");
+    return `<select class="dhp-edit-input ${clsName}">${options}</select>`;
   }
 
   function renderManualCreateBox(manualCreateDraft, selectedDateStr) {
@@ -52,9 +43,11 @@ window.CalendarRenderer = (function () {
             manualCreateDraft.endTime || "10:00"
           )}" />
         </div>
-        <input type="text" class="dhp-edit-input manual-desc-input" placeholder="Ghi chú chi tiết hoặc địa điểm (tùy chọn)" />
-        <input type="text" class="dhp-edit-input manual-tags-input" placeholder="Gắn thẻ tag (cách nhau bởi dấu phẩy, VD: Gạo Ông Du, Hóa đơn)" />
-        ${renderPresetTagChips([])}
+        <div class="dhp-edit-grid">
+          <input type="text" class="dhp-edit-input manual-desc-input" placeholder="Ghi chú chi tiết hoặc địa điểm (tùy chọn)" />
+          ${renderCategorySelect("manual-category-select", manualCreateDraft.category || "Công Việc")}
+          <div></div>
+        </div>
         <div class="dhp-edit-actions">
           <button type="button" class="btn btn-outline btn-sm cancel-manual-create-btn">Hủy</button>
           <button type="button" class="btn btn-primary btn-sm save-manual-create-btn">Lưu vào Google Calendar</button>
@@ -66,11 +59,12 @@ window.CalendarRenderer = (function () {
   async function renderAgenda({
     selectedDateStr,
     hideBirthdays,
+    sortCategoryFilter = "ALL",
     cachedEvents,
     editingEventId,
     manualCreateDraft,
     checklistState,
-    eventTagsState = {},
+    eventCategoryState = {},
     isEventCompleted
   }) {
     const container = document.getElementById("calendarEventsContainer");
@@ -82,7 +76,7 @@ window.CalendarRenderer = (function () {
     const nowMs = Date.now();
 
     const allDayItems = [];
-    const timedItems = [];
+    let timedItems = [];
 
     cachedEvents.forEach((ev) => {
       const isBirthday =
@@ -95,14 +89,36 @@ window.CalendarRenderer = (function () {
       } else if (ev.start?.dateTime) {
         const startDt = new Date(ev.start.dateTime);
         const endDt = ev.end?.dateTime ? new Date(ev.end.dateTime) : new Date(startDt.getTime() + 3600000);
-        timedItems.push({ ...ev, startDt, endDt, isBirthday });
+        const cleanTitle = (ev.summary || "(Không có tiêu đề)").replace(/^✅\s*/, "");
+        const cat = H.classifyEvent(cleanTitle, ev.description, eventCategoryState[ev.id] || "");
+        timedItems.push({ ...ev, startDt, endDt, isBirthday, cleanTitle, cat });
       }
     });
 
-    timedItems.sort((a, b) => a.startDt - b.startDt);
+    if (sortCategoryFilter === "SORT_BY_TAG") {
+      timedItems.sort((a, b) => (a.cat.order || 99) - (b.cat.order || 99) || a.startDt - b.startDt);
+    } else {
+      timedItems.sort((a, b) => a.startDt - b.startDt);
+      if (sortCategoryFilter && sortCategoryFilter !== "ALL") {
+        timedItems = timedItems.filter(
+          (it) => it.cat.label.toLowerCase() === sortCategoryFilter.toLowerCase()
+        );
+      }
+    }
 
     const completedCount = timedItems.filter((item) => isEventCompleted(item)).length;
     const summaryText = `Hoàn thành: ${completedCount}/${timedItems.length} đầu việc`;
+
+    const sortOptionsHtml = [
+      `<option value="ALL" ${sortCategoryFilter === "ALL" ? "selected" : ""}>Tất cả nhãn (Theo giờ)</option>`,
+      `<option value="SORT_BY_TAG" ${sortCategoryFilter === "SORT_BY_TAG" ? "selected" : ""}>⇅ Gom / Sort theo nhãn</option>`,
+      ...H.AVAILABLE_CATEGORIES.map(
+        (c) =>
+          `<option value="${H.escapeHtml(c.key)}" ${
+            sortCategoryFilter.toLowerCase() === c.key.toLowerCase() ? "selected" : ""
+          }>Lọc: ${H.escapeHtml(c.key)}</option>`
+      )
+    ].join("");
 
     let html = `
       <div class="dhp-agenda-wrap">
@@ -116,6 +132,9 @@ window.CalendarRenderer = (function () {
             ${!isToday ? `<button type="button" class="btn btn-outline btn-sm" id="calTodayBtn">Về hôm nay</button>` : ""}
           </div>
           <div class="dhp-nav-right">
+            <select id="calSortCategorySelect" class="dhp-date-picker" title="Sắp xếp hoặc lọc theo nhãn">
+              ${sortOptionsHtml}
+            </select>
             <button type="button" class="btn btn-outline btn-sm" id="calCarryOverBtn" title="Kéo việc chưa hoàn thành từ ngày hôm trước">↪ Dồn việc dở</button>
             <button type="button" class="btn btn-primary btn-sm" id="calOpenManualCreateBtn">+ Thêm lịch</button>
             <button type="button" class="btn btn-outline btn-sm" id="calNextDayBtn">Ngày mai →</button>
@@ -148,7 +167,7 @@ window.CalendarRenderer = (function () {
     if (timedItems.length === 0) {
       html += `
         <div class="calendar-empty-state" style="margin-top:4px;">
-          Không có lịch làm việc theo khung giờ trong ngày <strong>${H.escapeHtml(
+          Không có lịch làm việc phù hợp trong ngày <strong>${H.escapeHtml(
             H.formatDisplayDate(selectedDateStr)
           )}</strong>.
           <div class="dhp-empty-actions">
@@ -163,13 +182,14 @@ window.CalendarRenderer = (function () {
 
     html += `<div class="dhp-timeline-list">`;
     let nowDividerInserted = false;
+    const showNowDivider = isToday && sortCategoryFilter === "ALL";
 
     timedItems.forEach((ev, idx) => {
       const startMs = ev.startDt.getTime();
       const endMs = ev.endDt.getTime();
       const done = isEventCompleted(ev);
 
-      if (isToday && !nowDividerInserted && nowMs < startMs) {
+      if (showNowDivider && !nowDividerInserted && nowMs < startMs) {
         const nowStr = new Date(nowMs).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" });
         html += `
           <div class="dhp-now-divider">
@@ -201,8 +221,8 @@ window.CalendarRenderer = (function () {
       const startStr = ev.startDt.toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" });
       const endStr = ev.endDt.toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" });
       const durationStr = H.formatDuration(Math.round((endMs - startMs) / 60000));
-      const cleanTitle = (ev.summary || "(Không có tiêu đề)").replace(/^✅\s*/, "");
-      const cat = H.classifyEvent(cleanTitle, ev.description);
+      const cleanTitle = ev.cleanTitle;
+      const cat = ev.cat;
       const safeTitle = H.escapeHtml(cleanTitle);
       const safeId = H.escapeHtml(ev.id || "");
       const canModify = ev.eventType !== "birthday";
@@ -211,27 +231,6 @@ window.CalendarRenderer = (function () {
       const carriedMatch = (ev.description || "").match(/\[Dồn từ ([^\]]+)\]/i);
       const carriedBadge = carriedMatch
         ? `<span class="dhp-badge dhp-badge-countdown">↪ Dồn từ ${H.escapeHtml(carriedMatch[1])}</span>`
-        : "";
-
-      const customTags = Array.isArray(eventTagsState?.[ev.id]) ? eventTagsState[ev.id] : [];
-      const customTagsHtml = customTags
-        .map(
-          (tg) => `
-          <span class="dhp-badge dhp-badge-tag" style="display:inline-flex;align-items:center;gap:4px;background:#f1f5f9;color:#334155;">
-            #${H.escapeHtml(tg)}
-            ${
-              canModify
-                ? `<button type="button" class="dhp-remove-tag-btn" data-event-id="${safeId}" data-tag-name="${H.escapeHtml(
-                    tg
-                  )}" title="Bỏ tag" style="border:none;background:none;color:inherit;font-weight:700;cursor:pointer;padding:0;line-height:1;">×</button>`
-                : ""
-            }
-          </span>`
-        )
-        .join("");
-
-      const addTagBtnHtml = canModify
-        ? `<button type="button" class="dhp-badge dhp-add-tag-btn" data-event-id="${safeId}" style="border:1px dashed #94a3b8;background:transparent;color:#475569;cursor:pointer;">+ Tag</button>`
         : "";
 
       let statusBadge = "";
@@ -287,13 +286,13 @@ window.CalendarRenderer = (function () {
               <input type="time" class="dhp-edit-input edit-start-input" value="${toInputTime(ev.startDt)}" />
               <input type="time" class="dhp-edit-input edit-end-input" value="${toInputTime(ev.endDt)}" />
             </div>
-            <input type="text" class="dhp-edit-input edit-desc-input" value="${H.escapeHtml(
-              ev.description || ""
-            )}" placeholder="Ghi chú chi tiết (tùy chọn)" />
-            <input type="text" class="dhp-edit-input edit-tags-input" value="${H.escapeHtml(
-              customTags.join(", ")
-            )}" placeholder="Gắn thẻ tag (cách nhau bởi dấu phẩy)" />
-            ${renderPresetTagChips(customTags)}
+            <div class="dhp-edit-grid">
+              <input type="text" class="dhp-edit-input edit-desc-input" value="${H.escapeHtml(
+                ev.description || ""
+              )}" placeholder="Ghi chú chi tiết (tùy chọn)" />
+              ${renderCategorySelect("edit-category-select", cat.label)}
+              <div></div>
+            </div>
             <div class="dhp-edit-actions">
               <button type="button" class="btn btn-outline btn-sm cancel-edit-btn">Hủy</button>
               <button type="button" class="btn btn-primary btn-sm save-edit-btn" data-event-id="${safeId}">Lưu thay đổi</button>
@@ -316,11 +315,17 @@ window.CalendarRenderer = (function () {
             <div class="dhp-card-top">
               <div>
                 <div class="dhp-badges">
-                  <span class="dhp-badge ${cat.badgeCls}">${cat.label}</span>
+                  ${
+                    canModify
+                      ? `<button type="button" class="dhp-badge ${cat.badgeCls} dhp-cycle-category-btn" data-event-id="${safeId}" data-current-category="${H.escapeHtml(
+                          cat.label
+                        )}" style="border:none;cursor:pointer;" title="Bấm để đổi nhãn phân loại">${H.escapeHtml(
+                          cat.label
+                        )} ↻</button>`
+                      : `<span class="dhp-badge ${cat.badgeCls}">${H.escapeHtml(cat.label)}</span>`
+                  }
                   ${carriedBadge}
                   ${statusBadge}
-                  ${customTagsHtml}
-                  ${addTagBtnHtml}
                 </div>
                 <div class="dhp-event-title-row">
                   ${
@@ -354,7 +359,7 @@ window.CalendarRenderer = (function () {
       `;
 
       const nextEv = timedItems[idx + 1];
-      if (nextEv) {
+      if (nextEv && sortCategoryFilter === "ALL") {
         const gapMins = Math.round((nextEv.startDt.getTime() - endMs) / 60000);
         if (gapMins >= 45) {
           const nextStartStr = nextEv.startDt.toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" });
