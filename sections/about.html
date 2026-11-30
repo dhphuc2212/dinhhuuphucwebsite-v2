@@ -73,56 +73,56 @@
           </div>
         </div>
       </div>
+    </div>
+  </div>
 
-      <div class="ai-hub-card hover-card" id="aiAssistantSection">
-        <div class="ai-hub-header">
-          <div>
-            <div class="section-eyebrow">02 / TRỢ LÝ AI GEMINI & ĐẶT LỊCH NHANH</div>
-            <h3 class="card-title">Trò chuyện & Sắp xếp lịch làm việc</h3>
-          </div>
-          <span class="ai-status-badge">Gemini Pro</span>
-        </div>
+  <div class="ai-hub-card ai-hub-fullwidth hover-card" id="aiAssistantSection">
+    <div class="ai-hub-header">
+      <div>
+        <div class="section-eyebrow">02 / TRỢ LÝ AI GEMINI & ĐẶT LỊCH NHANH</div>
+        <h3 class="card-title">Trò chuyện & Sắp xếp lịch làm việc</h3>
+      </div>
+      <span class="ai-status-badge">Gemini Pro</span>
+    </div>
 
-        <p class="ai-hint">
-          Gõ tự nhiên lịch trình của bạn (ví dụ: <em>"Hôm nay 19:00 họp kế hoạch, 21:00 kiểm tra công việc"</em>) — AI sẽ tự bóc tách giờ để bạn lưu thẳng vào <strong>Google Calendar</strong>.
-        </p>
+    <p class="ai-hint">
+      Gõ tự nhiên lịch trình của bạn (ví dụ: <em>"Hôm nay 19:00 họp kế hoạch, 21:00 kiểm tra công việc"</em>) — AI sẽ tự bóc tách giờ để bạn lưu thẳng vào <strong>Google Calendar</strong>.
+    </p>
 
-        <div id="chatMessages" class="chat-messages">
-          <div class="chat-bubble bot">
-            Xin chào! Mình là trợ lý của Đinh Hữu Phúc. Bạn cần hỏi thông tin gì hoặc muốn mình ghi nhận lịch làm việc hôm nay lúc mấy giờ? Hãy đăng nhập tài khoản Google để ghi nhận lịch làm việc nhé!
-          </div>
-        </div>
-
-        <div id="scheduleDraftBox" class="schedule-draft hidden">
-          <div class="draft-header">
-            <strong>📅 Đã nhận diện lịch làm việc:</strong>
-          </div>
-          <div id="scheduleDraftDetails" class="draft-details"></div>
-          <div class="draft-actions">
-            <button type="button" id="confirmSaveCalendarBtn" class="btn btn-primary btn-sm hover-arrow">
-              <span>Lưu vào Google Calendar</span>
-              <span class="arrow">→</span>
-            </button>
-            <button type="button" id="dismissDraftBtn" class="btn btn-outline btn-sm">Bỏ qua</button>
-          </div>
-        </div>
-
-        <form id="chatForm" class="chat-input-bar">
-          <input
-            type="text"
-            id="chatInput"
-            class="chat-input"
-            placeholder="Nhập lịch làm việc (VD: Hôm nay 15h30 họp nhóm) hoặc câu hỏi..."
-            autocomplete="off"
-            required
-          />
-          <button type="submit" id="chatSendBtn" class="btn btn-primary hover-arrow">
-            <span>Gửi</span>
-            <span class="arrow">→</span>
-          </button>
-        </form>
+    <div id="chatMessages" class="chat-messages">
+      <div class="chat-bubble bot">
+        Xin chào! Mình là trợ lý của Đinh Hữu Phúc. Bạn cần hỏi thông tin gì hoặc muốn mình ghi nhận lịch làm việc hôm nay lúc mấy giờ? Hãy đăng nhập tài khoản Google để ghi nhận lịch làm việc nhé!
       </div>
     </div>
+
+    <div id="scheduleDraftBox" class="schedule-draft hidden">
+      <div class="draft-header">
+        <strong>📅 Đã nhận diện lịch làm việc:</strong>
+      </div>
+      <div id="scheduleDraftDetails" class="draft-details"></div>
+      <div class="draft-actions">
+        <button type="button" id="confirmSaveCalendarBtn" class="btn btn-primary btn-sm hover-arrow">
+          <span>Lưu vào Google Calendar</span>
+          <span class="arrow">→</span>
+        </button>
+        <button type="button" id="dismissDraftBtn" class="btn btn-outline btn-sm">Bỏ qua</button>
+      </div>
+    </div>
+
+    <form id="chatForm" class="chat-input-bar">
+      <textarea
+        id="chatInput"
+        class="chat-input"
+        rows="2"
+        placeholder="Nhập lịch làm việc hoặc danh sách đầu việc (Enter để gửi • Shift + Enter để xuống dòng)..."
+        autocomplete="off"
+        required
+      ></textarea>
+      <button type="submit" id="chatSendBtn" class="btn btn-primary hover-arrow">
+        <span>Gửi</span>
+        <span class="arrow">→</span>
+      </button>
+    </form>
   </div>
 
   <div class="calendar-section-card hover-card">
