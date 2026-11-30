@@ -543,3 +543,20 @@
   text-decoration: line-through;
   color: #64748b;
 }
+.dhp-tag-work {
+  border-left-color: #d97706 !important;
+}
+
+.dhp-tag-cfr {
+  border-left-color: #7c3aed !important;
+}
+
+.dhp-badge-cat-work {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.dhp-badge-cat-cfr {
+  background: #ede9fe;
+  color: #5b21b6;
+}
