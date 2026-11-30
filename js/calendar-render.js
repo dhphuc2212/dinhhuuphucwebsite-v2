@@ -1,5 +1,6 @@
 window.CalendarRenderer = (function () {
   const H = window.CalendarHelpers;
+  const PRESET_TAGS = ["Gạo Ông Du", "C&F Since 1981", "Kho vận", "Hóa đơn", "Giao hàng", "Ưu tiên"];
 
   function toInputTime(dateObj) {
     return `${String(dateObj.getHours()).padStart(2, "0")}:${String(dateObj.getMinutes()).padStart(2, "0")}`;
@@ -14,6 +15,22 @@ window.CalendarRenderer = (function () {
   function formatIsoToDmy(isoStr = "") {
     const m = String(isoStr).match(/^(\d{4})-(\d{2})-(\d{2})/);
     return m ? `${m[3]}-${m[2]}-${m[1]}` : isoStr;
+  }
+
+  function renderPresetTagChips(selectedTags = []) {
+    return `
+      <div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;">
+        <span style="font-size:0.76rem;color:#64748b;">Gợi ý tag:</span>
+        ${PRESET_TAGS.map((t) => {
+          const active = selectedTags.includes(t);
+          return `<button type="button" class="btn btn-outline btn-sm dhp-tag-preset-chip ${
+            active ? "active" : ""
+          }" data-tag-preset="${H.escapeHtml(t)}" style="padding:2px 8px;font-size:0.74rem;border-radius:999px;">#${H.escapeHtml(
+            t
+          )}</button>`;
+        }).join("")}
+      </div>
+    `;
   }
 
   function renderManualCreateBox(manualCreateDraft, selectedDateStr) {
@@ -36,6 +53,8 @@ window.CalendarRenderer = (function () {
           )}" />
         </div>
         <input type="text" class="dhp-edit-input manual-desc-input" placeholder="Ghi chú chi tiết hoặc địa điểm (tùy chọn)" />
+        <input type="text" class="dhp-edit-input manual-tags-input" placeholder="Gắn thẻ tag (cách nhau bởi dấu phẩy, VD: Gạo Ông Du, Hóa đơn)" />
+        ${renderPresetTagChips([])}
         <div class="dhp-edit-actions">
           <button type="button" class="btn btn-outline btn-sm cancel-manual-create-btn">Hủy</button>
           <button type="button" class="btn btn-primary btn-sm save-manual-create-btn">Lưu vào Google Calendar</button>
@@ -51,6 +70,7 @@ window.CalendarRenderer = (function () {
     editingEventId,
     manualCreateDraft,
     checklistState,
+    eventTagsState = {},
     isEventCompleted
   }) {
     const container = document.getElementById("calendarEventsContainer");
@@ -193,6 +213,27 @@ window.CalendarRenderer = (function () {
         ? `<span class="dhp-badge dhp-badge-countdown">↪ Dồn từ ${H.escapeHtml(carriedMatch[1])}</span>`
         : "";
 
+      const customTags = Array.isArray(eventTagsState?.[ev.id]) ? eventTagsState[ev.id] : [];
+      const customTagsHtml = customTags
+        .map(
+          (tg) => `
+          <span class="dhp-badge dhp-badge-tag" style="display:inline-flex;align-items:center;gap:4px;background:#f1f5f9;color:#334155;">
+            #${H.escapeHtml(tg)}
+            ${
+              canModify
+                ? `<button type="button" class="dhp-remove-tag-btn" data-event-id="${safeId}" data-tag-name="${H.escapeHtml(
+                    tg
+                  )}" title="Bỏ tag" style="border:none;background:none;color:inherit;font-weight:700;cursor:pointer;padding:0;line-height:1;">×</button>`
+                : ""
+            }
+          </span>`
+        )
+        .join("");
+
+      const addTagBtnHtml = canModify
+        ? `<button type="button" class="dhp-badge dhp-add-tag-btn" data-event-id="${safeId}" style="border:1px dashed #94a3b8;background:transparent;color:#475569;cursor:pointer;">+ Tag</button>`
+        : "";
+
       let statusBadge = "";
       if (done) {
         statusBadge = `<span class="dhp-badge dhp-badge-done">✓ Đã hoàn thành</span>`;
@@ -249,6 +290,10 @@ window.CalendarRenderer = (function () {
             <input type="text" class="dhp-edit-input edit-desc-input" value="${H.escapeHtml(
               ev.description || ""
             )}" placeholder="Ghi chú chi tiết (tùy chọn)" />
+            <input type="text" class="dhp-edit-input edit-tags-input" value="${H.escapeHtml(
+              customTags.join(", ")
+            )}" placeholder="Gắn thẻ tag (cách nhau bởi dấu phẩy)" />
+            ${renderPresetTagChips(customTags)}
             <div class="dhp-edit-actions">
               <button type="button" class="btn btn-outline btn-sm cancel-edit-btn">Hủy</button>
               <button type="button" class="btn btn-primary btn-sm save-edit-btn" data-event-id="${safeId}">Lưu thay đổi</button>
@@ -274,6 +319,8 @@ window.CalendarRenderer = (function () {
                   <span class="dhp-badge ${cat.badgeCls}">${cat.label}</span>
                   ${carriedBadge}
                   ${statusBadge}
+                  ${customTagsHtml}
+                  ${addTagBtnHtml}
                 </div>
                 <div class="dhp-event-title-row">
                   ${
