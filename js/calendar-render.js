@@ -95,6 +95,7 @@ window.CalendarRenderer = (function () {
             ${!isToday ? `<button type="button" class="btn btn-outline btn-sm" id="calTodayBtn">Về hôm nay</button>` : ""}
           </div>
           <div class="dhp-nav-right">
+            <button type="button" class="btn btn-outline btn-sm" id="calCarryOverBtn" title="Kéo việc chưa hoàn thành từ ngày hôm trước">↪ Dồn việc dở</button>
             <button type="button" class="btn btn-primary btn-sm" id="calOpenManualCreateBtn">+ Thêm lịch</button>
             <button type="button" class="btn btn-outline btn-sm" id="calNextDayBtn">Ngày mai →</button>
           </div>
@@ -181,6 +182,11 @@ window.CalendarRenderer = (function () {
       const canModify = ev.eventType !== "birthday";
       const isEditing = editingEventId === ev.id;
 
+      const carriedMatch = (ev.description || "").match(/\[Dồn từ ([^\]]+)\]/i);
+      const carriedBadge = carriedMatch
+        ? `<span class="dhp-badge dhp-badge-countdown">↪ Dồn từ ${H.escapeHtml(carriedMatch[1])}</span>`
+        : "";
+
       let statusBadge = "";
       if (done) {
         statusBadge = `<span class="dhp-badge dhp-badge-done">✓ Đã hoàn thành</span>`;
@@ -258,6 +264,7 @@ window.CalendarRenderer = (function () {
               <div>
                 <div class="dhp-badges">
                   <span class="dhp-badge ${cat.badgeCls}">${cat.label}</span>
+                  ${carriedBadge}
                   ${statusBadge}
                 </div>
                 <div class="dhp-event-title-row">
