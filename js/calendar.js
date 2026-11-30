@@ -38,6 +38,29 @@ window.GoogleCalendarManager = (function () {
     try { localStorage.setItem("dhp_gcal_category", JSON.stringify(eventCategoryState)); } catch {}
   }
 
+  function waitForCalendarContainer(maxWaitMs = 1500) {
+    return new Promise((resolve) => {
+      const existing = document.getElementById("calendarEventsContainer");
+      if (existing) return resolve(existing);
+      const start = Date.now();
+      const obs = new MutationObserver(() => {
+        const el = document.getElementById("calendarEventsContainer");
+        if (el) {
+          obs.disconnect();
+          resolve(el);
+        } else if (Date.now() - start >= maxWaitMs) {
+          obs.disconnect();
+          resolve(null);
+        }
+      });
+      obs.observe(document.body || document.documentElement, { childList: true, subtree: true });
+      setTimeout(() => {
+        obs.disconnect();
+        resolve(document.getElementById("calendarEventsContainer"));
+      }, maxWaitMs);
+    });
+  }
+
   function getInitials(name, email) {
     const src = (name || email || "U").trim();
     const parts = src.split(/\s+/);
@@ -267,7 +290,7 @@ window.GoogleCalendarManager = (function () {
       }
       if (cardControls) cardControls.classList.remove("hidden");
       if (userBar) userBar.classList.add("hidden");
-      if (container) {
+      if (container && !container.querySelector(".dhp-agenda-wrap")) {
         container.innerHTML = `
           <div class="calendar-empty-state">
             Chưa đăng nhập tài khoản Google. Bấm <strong>"Đăng nhập với Google để xem lịch"</strong> để kết nối và hiển thị lịch làm việc của riêng bạn.
@@ -430,13 +453,25 @@ window.GoogleCalendarManager = (function () {
   }
 
   async function loadEvents({ skipRefresh = false, manualCarryOver = false } = {}) {
-    const container = document.getElementById("calendarEventsContainer");
+    const container = (await waitForCalendarContainer(1500)) || document.getElementById("calendarEventsContainer");
     if (!container) return;
 
-    if (!Api.getAuthState().accessToken && !skipRefresh) {
-      await Api.refreshSession({ onStateChange: () => syncUI() });
+    const authBefore = Api.getAuthState();
+    if (!authBefore.accessToken && !skipRefresh) {
+      await Api.refreshSession({
+        onStateChange: () => {
+          syncUI();
+        }
+      });
     }
-    if (!Api.getAuthState().accessToken) return;
+
+    const authNow = Api.getAuthState();
+    if (!authNow.accessToken) {
+      if (authNow.isLoggedIn) {
+        container.innerHTML = `<div class="calendar-empty-state">Đang khôi phục phiên Google Calendar...</div>`;
+      }
+      return;
+    }
 
     container.innerHTML = `<div class="calendar-empty-state">Đang tải lịch trình ngày ${H.escapeHtml(
       H.formatDisplayDate(selectedDateStr)
@@ -780,18 +815,43 @@ window.GoogleCalendarManager = (function () {
     }
   });
 
-  function bindSectionEvents() {
+  async function bindSectionEvents() {
     syncUI();
-    if (Api.getAuthState().accessToken) loadEvents({ skipRefresh: true });
-    Api.refreshSession({ onStateChange: (loggedIn) => { syncUI(); if (loggedIn) loadEvents({ skipRefresh: true }); } });
+    const state = Api.getAuthState();
+    if (state.accessToken || state.isLoggedIn) {
+      await loadEvents({ skipRefresh: Boolean(state.accessToken) });
+    }
+    Api.refreshSession({
+      onStateChange: (loggedIn) => {
+        syncUI();
+        if (loggedIn) loadEvents({ skipRefresh: true });
+      }
+    });
   }
 
   Api.handleRedirectParams(notify);
   if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", () => { syncUI(); Api.refreshSession({ onStateChange: () => syncUI() }); });
+    document.addEventListener("DOMContentLoaded", () => {
+      syncUI();
+      const st = Api.getAuthState();
+      if (st.accessToken || st.isLoggedIn) loadEvents({ skipRefresh: Boolean(st.accessToken) });
+      Api.refreshSession({
+        onStateChange: (loggedIn) => {
+          syncUI();
+          if (loggedIn) loadEvents({ skipRefresh: true });
+        }
+      });
+    });
   } else {
     syncUI();
-    Api.refreshSession({ onStateChange: () => syncUI() });
+    const st = Api.getAuthState();
+    if (st.accessToken || st.isLoggedIn) loadEvents({ skipRefresh: Boolean(st.accessToken) });
+    Api.refreshSession({
+      onStateChange: (loggedIn) => {
+        syncUI();
+        if (loggedIn) loadEvents({ skipRefresh: true });
+      }
+    });
   }
 
   return {
