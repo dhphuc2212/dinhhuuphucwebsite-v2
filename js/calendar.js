@@ -600,7 +600,6 @@ window.GoogleCalendarManager = (function () {
       notify("Đã xóa đầu việc chuẩn bị.");
       refreshView();
       return;
-      }
     }
   });
 
