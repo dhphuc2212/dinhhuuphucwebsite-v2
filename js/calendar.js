@@ -10,9 +10,11 @@ window.GoogleCalendarManager = (function () {
   let editingEventId = null;
   let manualCreateDraft = null;
   let liveTickTimer = null;
+  let isCarryingOver = false;
 
   let checklistState = JSON.parse(localStorage.getItem("dhp_gcal_tasks") || "{}");
   let eventDoneState = JSON.parse(localStorage.getItem("dhp_gcal_done") || "{}");
+  let carryoverState = JSON.parse(localStorage.getItem("dhp_gcal_carryover") || "{}");
 
   function notify(msg) {
     if (typeof window.showToast === "function") window.showToast(msg);
@@ -24,6 +26,10 @@ window.GoogleCalendarManager = (function () {
 
   function saveDoneState() {
     try { localStorage.setItem("dhp_gcal_done", JSON.stringify(eventDoneState)); } catch {}
+  }
+
+  function saveCarryoverState() {
+    try { localStorage.setItem("dhp_gcal_carryover", JSON.stringify(carryoverState)); } catch {}
   }
 
   function getInitials(name, email) {
@@ -307,7 +313,98 @@ window.GoogleCalendarManager = (function () {
     }, 60000);
   }
 
-  async function loadEvents({ skipRefresh = false } = {}) {
+  async function carryOverUnfinishedFromPrevDay(targetDateStr, currentDayEvents, { manualTrigger = false } = {}) {
+    if (isCarryingOver) return false;
+    const prevDateStr = H.shiftDateStr(targetDateStr, -1);
+    if (!prevDateStr || prevDateStr >= targetDateStr) return false;
+
+    const prevRes = await Api.fetchEventsForDate(prevDateStr);
+    if (!prevRes.ok || !Array.isArray(prevRes.items) || prevRes.items.length === 0) {
+      if (manualTrigger) notify("Không có việc chưa hoàn thành từ ngày hôm trước.");
+      return false;
+    }
+
+    const candidates = prevRes.items.filter((ev) => {
+      if (!ev.start?.dateTime || ev.eventType === "birthday") return false;
+      const key = `${prevDateStr}_${ev.id}_${targetDateStr}`;
+      if (!manualTrigger && carryoverState[key]) return false;
+
+      const evDone = isEventCompleted(ev);
+      const pendingSubtasks = (checklistState[ev.id] || []).filter((t) => !t.done);
+      return !evDone || pendingSubtasks.length > 0;
+    });
+
+    if (candidates.length === 0) {
+      if (manualTrigger) notify("Tất cả công việc hôm trước đã hoàn thành hoặc đã được dồn.");
+      return false;
+    }
+
+    isCarryingOver = true;
+    let movedCount = 0;
+
+    try {
+      for (const ev of candidates) {
+        const key = `${prevDateStr}_${ev.id}_${targetDateStr}`;
+        const cleanTitle = (ev.summary || "Lịch làm việc").replace(/^✅\s*/, "");
+        const alreadyExists = (currentDayEvents || []).some(
+          (cur) => (cur.summary || "").replace(/^✅\s*/, "").trim() === cleanTitle.trim()
+        );
+
+        const startDt = new Date(ev.start.dateTime);
+        const endDt = ev.end?.dateTime ? new Date(ev.end.dateTime) : new Date(startDt.getTime() + 3600000);
+        const startTime = Renderer.toInputTime(startDt);
+        const endTime = Renderer.toInputTime(endDt);
+
+        const pendingSubtasks = (checklistState[ev.id] || []).filter((t) => !t.done);
+        const completedSubtasks = (checklistState[ev.id] || []).filter((t) => t.done);
+
+        let createdId = carryoverState[key]?.newEventId || "";
+        if (!alreadyExists && !createdId) {
+          const descParts = [];
+          if (ev.description) descParts.push(ev.description);
+          descParts.push(`[Dồn từ ${Renderer.formatIsoToDmy(prevDateStr)}]`);
+
+          const inserted = await Api.insertEvent({
+            summary: cleanTitle,
+            description: descParts.join("\n"),
+            start: { dateTime: `${targetDateStr}T${startTime}:00+07:00`, timeZone: "Asia/Ho_Chi_Minh" },
+            end: { dateTime: `${targetDateStr}T${endTime}:00+07:00`, timeZone: "Asia/Ho_Chi_Minh" }
+          });
+          if (inserted.ok && inserted.data?.id) {
+            createdId = inserted.data.id;
+          }
+        }
+
+        if (pendingSubtasks.length > 0 && createdId) {
+          const existingNewTasks = checklistState[createdId] || [];
+          const mergedTasks = [
+            ...existingNewTasks,
+            ...pendingSubtasks.map((t) => ({ text: t.text, done: false }))
+          ];
+          checklistState[createdId] = mergedTasks;
+          checklistState[ev.id] = completedSubtasks;
+          saveChecklist();
+        }
+
+        carryoverState[key] = {
+          movedAt: new Date().toISOString(),
+          newEventId: createdId || null
+        };
+        saveCarryoverState();
+        movedCount++;
+      }
+
+      if (movedCount > 0) {
+        notify(`↪ Đã tự động chuyển ${movedCount} công việc/mục chưa xong từ ${Renderer.formatIsoToDmy(prevDateStr)}!`);
+        return true;
+      }
+      return false;
+    } finally {
+      isCarryingOver = false;
+    }
+  }
+
+  async function loadEvents({ skipRefresh = false, manualCarryOver = false } = {}) {
     const container = document.getElementById("calendarEventsContainer");
     if (!container) return;
 
@@ -327,7 +424,16 @@ window.GoogleCalendarManager = (function () {
         notify("Phiên đăng nhập Google đã hết hạn, vui lòng đăng nhập lại.");
         return;
       }
-      cachedEvents = res.items;
+      cachedEvents = res.items || [];
+
+      const carried = await carryOverUnfinishedFromPrevDay(selectedDateStr, cachedEvents, {
+        manualTrigger: manualCarryOver
+      });
+      if (carried) {
+        const refreshed = await Api.fetchEventsForDate(selectedDateStr);
+        if (refreshed.ok) cachedEvents = refreshed.items || [];
+      }
+
       await refreshView();
       startLiveClock();
     } catch {
@@ -489,6 +595,7 @@ window.GoogleCalendarManager = (function () {
       return;
     }
     if (e.target.closest("#refreshCalendarBtn")) { e.preventDefault(); loadEvents(); return; }
+    if (e.target.closest("#calCarryOverBtn")) { e.preventDefault(); loadEvents({ manualCarryOver: true }); return; }
 
     if (e.target.closest("#calPrevDayBtn")) { editingEventId = null; manualCreateDraft = null; selectedDateStr = H.shiftDateStr(selectedDateStr, -1); loadEvents(); return; }
     if (e.target.closest("#calNextDayBtn")) { editingEventId = null; manualCreateDraft = null; selectedDateStr = H.shiftDateStr(selectedDateStr, 1); loadEvents(); return; }
