@@ -15,7 +15,8 @@
   }
 
   function getChatElements() {
-    const card = document.querySelector(".ai-hub-card") || document;
+    const card = document.querySelector(".ai-hub-card");
+    if (!card) return { card: null, form: null, input: null, sendBtn: null, messagesBox: null };
     const form = card.querySelector("#chatForm, #aiChatForm, form");
     const input = card.querySelector("#chatInput, #aiInput, .chat-input");
     const sendBtn = card.querySelector("#chatSendBtn, #sendChatBtn, .chat-input-bar button");
@@ -255,8 +256,6 @@
         inp.select();
       }
     }
-
-    window.SecondBrainManager?.fetchBrainList?.();
   }
 
   function normalizeScheduleList(scheduleOrList) {
@@ -450,9 +449,6 @@
         History.appendMessageToActive("bot", replyText, schedulesList[0] || null);
         ensureHistoryToolbar();
       }
-      if (savedMemory && window.SecondBrainManager?.fetchBrainList) {
-        window.SecondBrainManager.fetchBrainList();
-      }
 
       await renderBubbleOnly(messagesBox, "bot", replyText, schedulesList, {
         autoSyncCalendar: true,
@@ -474,7 +470,7 @@
   }
 
   document.addEventListener("input", (e) => {
-    const ta = e.target.closest("#chatInput, #aiInput, .chat-input");
+    const ta = e.target.closest("#chatInput, #aiInput");
     if (ta && ta.tagName === "TEXTAREA") {
       autoResizeTextarea(ta);
     }
@@ -483,7 +479,7 @@
   document.addEventListener(
     "submit",
     (e) => {
-      if (e.target.closest(".ai-hub-card")) {
+      if (e.target.closest("#chatForm, #aiChatForm")) {
         e.preventDefault();
         e.stopPropagation();
         handleSendMessage(e);
@@ -501,7 +497,7 @@
       return;
     }
 
-    if (e.target.closest("#chatSendBtn, #sendChatBtn, .chat-input-bar button")) {
+    if (e.target.closest("#chatSendBtn, #sendChatBtn")) {
       e.preventDefault();
       handleSendMessage(e);
       return;
@@ -646,9 +642,8 @@
       return;
     }
 
-    // Shift + Enter xuống dòng tự nhiên; Enter đơn gửi tin nhắn
     if (e.key === "Enter" && !e.shiftKey) {
-      const input = e.target.closest("#chatInput, #aiInput, .chat-input");
+      const input = e.target.closest("#chatInput, #aiInput");
       if (input) {
         e.preventDefault();
         handleSendMessage(e);
@@ -657,11 +652,11 @@
   });
 
   document.addEventListener("focusin", (e) => {
-    const inp = e.target.closest("#chatInput, #aiInput, .chat-input");
+    const inp = e.target.closest("#chatInput, #aiInput");
     if (inp) {
       autoResizeTextarea(inp);
       setTimeout(() => {
-        const box = document.querySelector("#chatMessages, #aiMessages, .chat-messages");
+        const box = document.querySelector("#chatMessages, #aiMessages");
         if (box) box.scrollTop = box.scrollHeight;
       }, 320);
     }
