@@ -1,6 +1,72 @@
 import { corsPreflight, jsonRes } from "../shared/http.js";
 import { resolveUserEmail } from "../shared/session.js";
-import { getBrainIndex, saveBrainIndex, saveMemoryEntry } from "./storage.js";
+import { summarizeUrlWithGemini } from "./metadata.js";
+import { getBrainIndex, saveBrainIndex, saveMemoryEntry, searchRelevantMemories } from "./storage.js";
+
+async function answerFromStoredBrainOnly(question, memories, env) {
+  const contextBlocks = memories.map((m, idx) => {
+    const srcLine = m.sourceUrl ? `Nguồn: ${m.sourceUrl}\n` : "";
+    const tagLine = Array.isArray(m.tags) && m.tags.length ? `Từ khóa: ${m.tags.join(", ")}\n` : "";
+    return `[Mục #${idx + 1}: ${m.title}]\n${srcLine}${tagLine}Nội dung đã lưu:\n${m.summary}`;
+  });
+
+  const systemInstruction = [
+    "Bạn là Trợ lý Second Brain cá nhân. NHIỆM VỤ DUY NHẤT của bạn là tra cứu và tổng hợp thông tin từ KHO KIẾN THỨC ĐÃ LƯU của người dùng dưới đây.",
+    "QUY TẮC BẮT BUỘC:",
+    "1. CHỈ sử dụng thông tin có trong các mục đã lưu bên dưới. KHÔNG tự suy diễn, KHÔNG dùng kiến thức bên ngoài hay thông tin chung có sẵn của mô hình.",
+    "2. Nếu câu hỏi không có thông tin liên quan trong kho đã lưu, hãy trả lời thẳng thắn: 'Thông tin này hiện chưa có trong kho Bộ Não Thứ 2 của bạn.'",
+    "3. Trả lời bằng tiếng Việt rõ ràng, súc tích và nêu rõ tên mục/nguồn đã lưu khi trích dẫn."
+  ].join("\n");
+
+  const userPrompt = [
+    "KHO KIẾN THỨC ĐÃ LƯU CỦA NGƯỜI DÙNG:",
+    contextBlocks.length > 0 ? contextBlocks.join("\n\n---\n\n") : "(Kho đang trống)",
+    "",
+    `CÂU HỎI TRA CỨU: ${question}`
+  ].join("\n");
+
+  if (env?.GEMINI_API_KEY) {
+    try {
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(
+        env.GEMINI_API_KEY
+      )}`;
+      const res = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: systemInstruction }] },
+          contents: [{ role: "user", parts: [{ text: userPrompt }] }],
+          generationConfig: { temperature: 0.1, maxOutputTokens: 1200 }
+        })
+      });
+      if (res.ok) {
+        const data = await res.json();
+        const text =
+          data?.candidates?.[0]?.content?.parts
+            ?.map((p) => p.text || "")
+            .join("\n")
+            .trim() || "";
+        if (text) return text;
+      }
+    } catch {}
+  }
+
+  if (env?.AI) {
+    const aiRes = await env.AI.run("@cf/meta/llama-3.3-70b-instruct-fp8-fast", {
+      messages: [
+        { role: "system", content: systemInstruction },
+        { role: "user", content: userPrompt }
+      ],
+      temperature: 0.1,
+      max_tokens: 1200
+    });
+    const out = aiRes?.response || aiRes;
+    if (typeof out === "string" && out.trim()) return out.trim();
+    if (out && typeof out.reply === "string" && out.reply.trim()) return out.reply.trim();
+  }
+
+  return "Thông tin này hiện chưa có trong kho Bộ Não Thứ 2 của bạn.";
+}
 
 export async function handleSecondBrainRoutes(pathname, request, env) {
   if (!pathname.startsWith("/api/brain")) return null;
@@ -30,14 +96,83 @@ export async function handleSecondBrainRoutes(pathname, request, env) {
   if (pathname === "/api/brain" && request.method === "POST") {
     try {
       const body = await request.json();
-      const content = String(body.summary || body.content || "").trim();
-      if (!content && !body.sourceUrl) {
+      const rawContent = String(body.summary || body.content || "").trim();
+      const urlMatch = rawContent.match(/https?:\/\/[^\s)]+/i);
+      const sourceUrl = String(body.sourceUrl || (urlMatch ? urlMatch[0] : "")).trim().slice(0, 500);
+
+      if (!rawContent && !sourceUrl) {
         return jsonRes({ error: "Vui lòng nhập nội dung hoặc đường dẫn cần lưu." }, 400);
       }
-      const saved = await saveMemoryEntry(email, body, env);
+
+      let title = String(body.title || "").trim().slice(0, 180);
+      let summary = rawContent;
+      let tags = Array.isArray(body.tags)
+        ? body.tags.map((t) => String(t).trim()).filter(Boolean).slice(0, 12)
+        : [];
+
+      if (sourceUrl) {
+        const userNote = rawContent.replace(sourceUrl, "").trim();
+        const aiMeta = await summarizeUrlWithGemini(sourceUrl, userNote, env);
+        if (aiMeta) {
+          if (!title && aiMeta.title) title = aiMeta.title.slice(0, 180);
+          if (aiMeta.summary) {
+            summary = userNote
+              ? `${aiMeta.summary}\n\nGhi chú thêm: ${userNote}`
+              : aiMeta.summary;
+          }
+          if (tags.length === 0 && Array.isArray(aiMeta.tags) && aiMeta.tags.length > 0) {
+            tags = aiMeta.tags;
+          }
+        }
+      }
+
+      const saved = await saveMemoryEntry(
+        email,
+        { title, summary, tags, sourceUrl },
+        env
+      );
       return jsonRes({ ok: true, item: saved });
     } catch {
       return jsonRes({ error: "Không thể lưu vào Bộ não thứ 2." }, 500);
+    }
+  }
+
+  if (pathname === "/api/brain/ask" && request.method === "POST") {
+    try {
+      const body = await request.json();
+      const question = String(body.question || body.message || "").trim();
+      if (!question) {
+        return jsonRes({ error: "Vui lòng nhập câu hỏi cần tra cứu." }, 400);
+      }
+
+      const allIndex = await getBrainIndex(email, env);
+      if (allIndex.length === 0) {
+        return jsonRes({
+          ok: true,
+          reply: "Kho Bộ Não Thứ 2 của bạn hiện chưa có mục nào được lưu. Bạn hãy nạp link hoặc ghi chú ở khung phía trên trước nhé!"
+        });
+      }
+
+      let matched = await searchRelevantMemories(email, question, env, 6);
+      if (matched.length === 0) {
+        const recentIds = allIndex.slice(0, 8).map((it) => it.id);
+        const loaded = await Promise.all(
+          recentIds.map(async (id) => {
+            try {
+              const raw = await env.AUTH_SESSIONS.get(`brain_item:${email}:${id}`);
+              return raw ? JSON.parse(raw) : null;
+            } catch {
+              return null;
+            }
+          })
+        );
+        matched = loaded.filter(Boolean);
+      }
+
+      const reply = await answerFromStoredBrainOnly(question, matched, env);
+      return jsonRes({ ok: true, reply, matchedCount: matched.length });
+    } catch {
+      return jsonRes({ error: "Không thể tra cứu Bộ não thứ 2 lúc này." }, 500);
     }
   }
 
