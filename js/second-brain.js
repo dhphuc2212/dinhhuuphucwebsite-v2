@@ -207,23 +207,6 @@ window.SecondBrainManager = (function () {
     box.scrollTop = box.scrollHeight;
   }
 
-  async function saveDirectToBrain(rawText) {
-    const urlMatch = rawText.match(/https?:\/\/[^\s)]+/i);
-    const payload = {
-      title: "",
-      sourceUrl: urlMatch ? urlMatch[0] : "",
-      summary: rawText,
-      tags: []
-    };
-    if (window.SecondBrainApi?.saveManual) {
-      return await window.SecondBrainApi.saveManual(payload);
-    }
-    return await apiCall("/api/brain", {
-      method: "POST",
-      body: JSON.stringify(payload)
-    });
-  }
-
   async function handleQuickIngestSubmit(e) {
     if (e) {
       e.preventDefault();
@@ -245,64 +228,43 @@ window.SecondBrainManager = (function () {
     const oldBtnText = btn ? btn.textContent : "⚡ Gửi AI nạp ngay";
     if (btn) {
       btn.disabled = true;
-      btn.textContent = "Đang nạp...";
+      btn.textContent = "Đang phân tích & lưu...";
     }
-    setFeedback("Đang gửi nội dung tới AI để tóm tắt & lưu...", "info");
+    setFeedback("Đang phân tích nội dung/video và lưu vào kho Bộ Não Thứ 2...", "info");
 
     try {
-      const today = window.DhpUtils?.getTodayIso
-        ? window.DhpUtils.getTodayIso()
-        : new Date().toISOString().slice(0, 10);
-      const timezone = window.DhpUtils?.getTimezone
-        ? window.DhpUtils.getTimezone()
-        : "Asia/Ho_Chi_Minh";
-      const prompt = `Ghi nhớ và lưu nội dung sau vào Bộ não thứ 2 giúp tôi:\n${rawText}`;
+      const urlMatch = rawText.match(/https?:\/\/[^\s)]+/i);
+      const payload = {
+        title: "",
+        sourceUrl: urlMatch ? urlMatch[0] : "",
+        summary: rawText,
+        tags: []
+      };
 
-      const data = window.SecondBrainApi?.chatOrIngest
-        ? await window.SecondBrainApi.chatOrIngest(prompt, "second_brain_ingest", [])
-        : await apiCall("/api/chat", {
+      const data = window.SecondBrainApi?.ingestItem
+        ? await window.SecondBrainApi.ingestItem(payload)
+        : await apiCall("/api/brain", {
             method: "POST",
-            body: JSON.stringify({
-              message: prompt,
-              today,
-              timezone,
-              history: [],
-              mode: "second_brain_ingest"
-            })
+            body: JSON.stringify(payload)
           });
 
-      if (data && data.savedMemory) {
+      if (data && data.ok && data.item) {
         if (input) input.value = "";
         await fetchBrainList();
         renderList(document.getElementById("dhpBrainSearchInput")?.value || "");
-        setFeedback(`🧠 Đã lưu thông tin: ${data.savedMemory.title}`, "success");
+        setFeedback(`🧠 Đã tóm tắt & lưu: ${data.item.title}`, "success");
         return;
       }
 
-      const replyStr = String((data && data.reply) || "");
-      if (replyStr.toLowerCase().includes("đăng nhập google")) {
+      if (data && data.authenticated === false) {
         isAuthenticated = false;
         setAccountStatusText("Chưa đăng nhập Google");
         renderList("");
-        setFeedback("Vui lòng đăng nhập Google ở góc trên để lưu thông tin vào Bộ não thứ 2.", "error");
+        setFeedback(data.error || "Vui lòng đăng nhập Google ở góc trên để lưu thông tin.", "error");
         return;
       }
 
-      const directSave = await saveDirectToBrain(rawText);
-      if (directSave && directSave.ok) {
-        if (input) input.value = "";
-        await fetchBrainList();
-        renderList(document.getElementById("dhpBrainSearchInput")?.value || "");
-        setFeedback("🧠 Đã lưu thông tin vào Bộ não thứ 2!", "success");
-        return;
-      }
-
-      if (directSave && directSave.error) {
-        setFeedback(directSave.error, "error");
-        return;
-      }
-
-      setFeedback(replyStr || "Chưa thể lưu thông tin lúc này. Vui lòng kiểm tra đăng nhập Google.", "error");
+      setFeedback((data && data.error) || "Không thể lưu thông tin lúc này.", "error");
     } catch (err) {
       console.error("Quick ingest error:", err);
       setFeedback("Lỗi kết nối khi nạp thông tin. Vui lòng thử lại.", "error");
@@ -316,8 +278,12 @@ window.SecondBrainManager = (function () {
   }
 
   async function handleBrainChatSubmit(e) {
-    if (e) e.preventDefault();
+    if (e) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
     if (isSending) return;
+
     const input = document.getElementById("sbChatInput");
     const sendBtn = document.getElementById("sbChatSendBtn");
     const message = input?.value.trim() || "";
@@ -335,31 +301,21 @@ window.SecondBrainManager = (function () {
     sbHistory.push({ role: "user", text: message });
 
     try {
-      const data = window.SecondBrainApi?.chatOrIngest
-        ? await window.SecondBrainApi.chatOrIngest(message, "second_brain", recent)
-        : await apiCall("/api/chat", {
+      const data = window.SecondBrainApi?.askBrain
+        ? await window.SecondBrainApi.askBrain(message, recent)
+        : await apiCall("/api/brain/ask", {
             method: "POST",
-            body: JSON.stringify({
-              message,
-              today: window.DhpUtils?.getTodayIso ? window.DhpUtils.getTodayIso() : new Date().toISOString().slice(0, 10),
-              timezone: window.DhpUtils?.getTimezone ? window.DhpUtils.getTimezone() : "Asia/Ho_Chi_Minh",
-              history: recent,
-              mode: "second_brain"
-            })
+            body: JSON.stringify({ question: message, history: recent })
           });
 
       const reply =
-        (data && data.reply) || "Tôi chưa tìm thấy thông tin phù hợp trong Bộ não thứ 2.";
+        (data && data.reply) ||
+        (data && data.error) ||
+        "Thông tin này hiện chưa có trong kho Bộ Não Thứ 2 của bạn.";
       sbHistory.push({ role: "bot", text: reply });
       appendChatBubble("bot", reply);
-
-      if (data && data.savedMemory) {
-        setFeedback(`Đã lưu: ${data.savedMemory.title}`, "success");
-        await fetchBrainList();
-        renderList(document.getElementById("dhpBrainSearchInput")?.value || "");
-      }
     } catch {
-      appendChatBubble("bot", "Lỗi kết nối máy chủ AI. Bạn thử lại nhé!");
+      appendChatBubble("bot", "Lỗi kết nối khi tra cứu Bộ Não Thứ 2. Bạn thử lại nhé!");
     } finally {
       isSending = false;
       if (sendBtn) {
