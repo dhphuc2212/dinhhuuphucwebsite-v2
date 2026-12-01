@@ -3,7 +3,7 @@ import { resolveUserEmail } from "../shared/session.js";
 import { summarizeUrlWithGemini } from "./metadata.js";
 import { getBrainIndex, saveBrainIndex, saveMemoryEntry, searchRelevantMemories } from "./storage.js";
 
-async function answerFromStoredBrainOnly(question, memories, env) {
+async function answerFromStoredBrainWithReasoning(question, memories, env) {
   const contextBlocks = memories.map((m, idx) => {
     const srcLine = m.sourceUrl ? `Nguồn: ${m.sourceUrl}\n` : "";
     const tagLine = Array.isArray(m.tags) && m.tags.length ? `Từ khóa: ${m.tags.join(", ")}\n` : "";
@@ -11,18 +11,19 @@ async function answerFromStoredBrainOnly(question, memories, env) {
   });
 
   const systemInstruction = [
-    "Bạn là Trợ lý Second Brain cá nhân. NHIỆM VỤ DUY NHẤT của bạn là tra cứu và tổng hợp thông tin từ KHO KIẾN THỨC ĐÃ LƯU của người dùng dưới đây.",
-    "QUY TẮC BẮT BUỘC:",
-    "1. CHỈ sử dụng thông tin có trong các mục đã lưu bên dưới. KHÔNG tự suy diễn, KHÔNG dùng kiến thức bên ngoài hay thông tin chung có sẵn của mô hình.",
-    "2. Nếu câu hỏi không có thông tin liên quan trong kho đã lưu, hãy trả lời thẳng thắn: 'Thông tin này hiện chưa có trong kho Bộ Não Thứ 2 của bạn.'",
-    "3. Trả lời bằng tiếng Việt rõ ràng, súc tích và nêu rõ tên mục/nguồn đã lưu khi trích dẫn."
+    "Bạn là Trợ lý Second Brain cá nhân trên dinhhuuphuc.com.",
+    "NỘI DUNG CỐT LÕI: Kho kiến thức đã lưu của người dùng là nguồn dữ liệu chính để trả lời.",
+    "CÁCH TƯ DUY & TRẢ LỜI:",
+    "1. Khi người dùng hỏi về kiến thức, video, bài viết hoặc ghi chú đã nạp: ưu tiên trả lời dựa trên các mục đã lưu, có thể tổng hợp, đối chiếu và lập luận mạch lạc từ những dữ liệu đó.",
+    "2. Khi người dùng hỏi về khả năng của bạn (ví dụ: xem được link YouTube không, đọc/tóm tắt nội dung thế nào): giải thích rõ ràng, thực tế rằng hệ thống có thể phân tích link YouTube qua Gemini khi nạp, còn link Facebook/bài viết sẽ tốt nhất khi có mô tả hoặc nội dung kèm theo; đồng thời cho biết hiện trong kho đang có những mục nào liên quan.",
+    "3. Khi người dùng hỏi một sự kiện/số liệu/nội dung thực tế hoàn toàn không có trong kho đã lưu và cũng không phải câu hỏi về khả năng của hệ thống: nói rõ rằng thông tin này chưa có trong kho Bộ Não Thứ 2 và không bịa đặt."
   ].join("\n");
 
   const userPrompt = [
     "KHO KIẾN THỨC ĐÃ LƯU CỦA NGƯỜI DÙNG:",
     contextBlocks.length > 0 ? contextBlocks.join("\n\n---\n\n") : "(Kho đang trống)",
     "",
-    `CÂU HỎI TRA CỨU: ${question}`
+    `CÂU HỎI CỦA NGƯỜI DÙNG: ${question}`
   ].join("\n");
 
   if (env?.GEMINI_API_KEY) {
@@ -36,7 +37,7 @@ async function answerFromStoredBrainOnly(question, memories, env) {
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: systemInstruction }] },
           contents: [{ role: "user", parts: [{ text: userPrompt }] }],
-          generationConfig: { temperature: 0.1, maxOutputTokens: 1200 }
+          generationConfig: { temperature: 0.35, maxOutputTokens: 1400 }
         })
       });
       if (res.ok) {
@@ -57,8 +58,8 @@ async function answerFromStoredBrainOnly(question, memories, env) {
         { role: "system", content: systemInstruction },
         { role: "user", content: userPrompt }
       ],
-      temperature: 0.1,
-      max_tokens: 1200
+      temperature: 0.3,
+      max_tokens: 1400
     });
     const out = aiRes?.response || aiRes;
     if (typeof out === "string" && out.trim()) return out.trim();
@@ -146,15 +147,9 @@ export async function handleSecondBrainRoutes(pathname, request, env) {
       }
 
       const allIndex = await getBrainIndex(email, env);
-      if (allIndex.length === 0) {
-        return jsonRes({
-          ok: true,
-          reply: "Kho Bộ Não Thứ 2 của bạn hiện chưa có mục nào được lưu. Bạn hãy nạp link hoặc ghi chú ở khung phía trên trước nhé!"
-        });
-      }
-
       let matched = await searchRelevantMemories(email, question, env, 6);
-      if (matched.length === 0) {
+
+      if (matched.length === 0 && allIndex.length > 0) {
         const recentIds = allIndex.slice(0, 8).map((it) => it.id);
         const loaded = await Promise.all(
           recentIds.map(async (id) => {
@@ -169,7 +164,7 @@ export async function handleSecondBrainRoutes(pathname, request, env) {
         matched = loaded.filter(Boolean);
       }
 
-      const reply = await answerFromStoredBrainOnly(question, matched, env);
+      const reply = await answerFromStoredBrainWithReasoning(question, matched, env);
       return jsonRes({ ok: true, reply, matchedCount: matched.length });
     } catch {
       return jsonRes({ error: "Không thể tra cứu Bộ não thứ 2 lúc này." }, 500);
