@@ -44,7 +44,7 @@ export async function saveMemoryEntry(email, payload, env) {
   const id = "mem_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 6);
   const sourceUrl = String(payload.sourceUrl || "").trim().slice(0, 500);
   let title = String(payload.title || "").trim().slice(0, 180);
-  let summary = String(payload.summary || payload.content || "").trim().slice(0, 6000);
+  let summary = String(payload.summary || payload.content || "").trim().slice(0, 12000);
   const tags = Array.isArray(payload.tags)
     ? payload.tags.map((t) => String(t).trim()).filter(Boolean).slice(0, 12)
     : [];
@@ -74,7 +74,8 @@ export async function saveMemoryEntry(email, payload, env) {
     title,
     tags,
     sourceUrl,
-    preview: summary.slice(0, 160),
+    preview: summary.slice(0, 320),
+    searchText: normalizeText(`${title} ${tags.join(" ")} ${summary.slice(0, 2000)}`),
     createdAt
   };
   await saveBrainIndex(email, [indexEntry, ...indexList], env);
@@ -82,7 +83,7 @@ export async function saveMemoryEntry(email, payload, env) {
   return fullItem;
 }
 
-export async function searchRelevantMemories(email, query, env, limit = 5) {
+export async function searchRelevantMemories(email, query, env, limit = 6) {
   if (!email || !env.AUTH_SESSIONS) return [];
   const indexList = await getBrainIndex(email, env);
   if (indexList.length === 0) return [];
@@ -90,13 +91,16 @@ export async function searchRelevantMemories(email, query, env, limit = 5) {
   const qNorm = normalizeText(query);
   const qTokens = tokenize(query);
   const isGeneralRecall =
-    /da luu|da day|bo nao|ghi nho gi|tat ca|danh sach|hom truoc|nhung gi/i.test(qNorm) && qTokens.length <= 3;
+    /da luu|da day|bo nao|ghi nho gi|tat ca|danh sach|hom truoc|nhung gi|video|youtube/i.test(qNorm) &&
+    qTokens.length <= 4;
 
   const scored = indexList.map((item, idx) => {
-    const hay = normalizeText(`${item.title} ${(item.tags || []).join(" ")} ${item.preview || ""}`);
+    const hay =
+      item.searchText ||
+      normalizeText(`${item.title} ${(item.tags || []).join(" ")} ${item.preview || ""}`);
     let score = 0;
 
-    if (qNorm && hay.includes(qNorm)) score += 10;
+    if (qNorm && hay.includes(qNorm)) score += 12;
     for (const tk of qTokens) {
       if (hay.includes(tk)) score += 3;
     }
