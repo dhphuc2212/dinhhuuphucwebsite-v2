@@ -12,6 +12,7 @@ window.GoogleCalendarManager = (function () {
   let manualCreateDraft = null;
   let liveTickTimer = null;
   let isCarryingOver = false;
+  let isDeduping = false;
 
   let checklistState = JSON.parse(localStorage.getItem("dhp_gcal_tasks") || "{}");
   let eventDoneState = JSON.parse(localStorage.getItem("dhp_gcal_done") || "{}");
@@ -36,6 +37,15 @@ window.GoogleCalendarManager = (function () {
 
   function saveCategoryState() {
     try { localStorage.setItem("dhp_gcal_category", JSON.stringify(eventCategoryState)); } catch {}
+  }
+
+  function normalizeTitle(raw = "") {
+    return String(raw || "")
+      .replace(/^✅\s*/g, "")
+      .replace(/\[Dồn từ[^\]]*\]/gi, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .toLowerCase();
   }
 
   function waitForCalendarContainer(maxWaitMs = 1500) {
@@ -352,6 +362,57 @@ window.GoogleCalendarManager = (function () {
     }, 60000);
   }
 
+  async function deduplicateCurrentDayEvents(dayEvents) {
+    if (isDeduping || !Array.isArray(dayEvents) || dayEvents.length < 2) return 0;
+    isDeduping = true;
+    let removed = 0;
+
+    try {
+      const groups = new Map();
+      for (const ev of dayEvents) {
+        if (!ev.start?.dateTime || ev.eventType === "birthday") continue;
+        const normKey = normalizeTitle(ev.summary || "");
+        if (!normKey) continue;
+        if (!groups.has(normKey)) groups.set(normKey, []);
+        groups.get(normKey).push(ev);
+      }
+
+      for (const [, list] of groups.entries()) {
+        if (list.length <= 1) continue;
+        list.sort((a, b) => {
+          const aDone = isEventCompleted(a) ? 0 : 1;
+          const bDone = isEventCompleted(b) ? 0 : 1;
+          if (aDone !== bDone) return aDone - bDone;
+          return new Date(a.start.dateTime) - new Date(b.start.dateTime);
+        });
+
+        const keeper = list[0];
+        const duplicates = list.slice(1);
+        for (const dup of duplicates) {
+          const res = await Api.removeEvent(dup.id);
+          if (res.ok) {
+            if (!eventCategoryState[keeper.id] && eventCategoryState[dup.id]) {
+              eventCategoryState[keeper.id] = eventCategoryState[dup.id];
+              saveCategoryState();
+            }
+            delete checklistState[dup.id];
+            delete eventDoneState[dup.id];
+            delete eventCategoryState[dup.id];
+            removed++;
+          }
+        }
+      }
+
+      if (removed > 0) {
+        saveChecklist();
+        saveDoneState();
+      }
+      return removed;
+    } finally {
+      isDeduping = false;
+    }
+  }
+
   async function carryOverUnfinishedFromPrevDay(targetDateStr, currentDayEvents, { manualTrigger = false } = {}) {
     if (isCarryingOver) return false;
 
@@ -369,13 +430,29 @@ window.GoogleCalendarManager = (function () {
       return false;
     }
 
+    const existingNormalizedTitles = new Set(
+      (currentDayEvents || [])
+        .filter((cur) => cur.start?.dateTime && cur.eventType !== "birthday")
+        .map((cur) => normalizeTitle(cur.summary || ""))
+        .filter(Boolean)
+    );
+    const seenInThisRun = new Set();
+
     const candidates = prevRes.items.filter((ev) => {
       if (!ev.start?.dateTime || ev.eventType === "birthday") return false;
-      const key = `${prevDateStr}_${ev.id}_${targetDateStr}`;
-      if (!manualTrigger && carryoverState[key]) return false;
-
       const evDone = isEventCompleted(ev);
       if (evDone) return false;
+
+      const normTitle = normalizeTitle(ev.summary || "");
+      if (!normTitle) return false;
+
+      const keyById = `${prevDateStr}_${ev.id}_${targetDateStr}`;
+      const keyByTitle = `${prevDateStr}_title:${normTitle}_${targetDateStr}`;
+      if (!manualTrigger && (carryoverState[keyById] || carryoverState[keyByTitle])) return false;
+
+      if (existingNormalizedTitles.has(normTitle) || seenInThisRun.has(normTitle)) {
+        return false;
+      }
 
       const pendingSubtasks = (checklistState[ev.id] || []).filter((t) => !t.done);
       return !evDone || pendingSubtasks.length > 0;
@@ -391,16 +468,17 @@ window.GoogleCalendarManager = (function () {
 
     try {
       for (const ev of candidates) {
-        const key = `${prevDateStr}_${ev.id}_${targetDateStr}`;
         const cleanTitle = (ev.summary || "Lịch làm việc").replace(/^✅\s*/, "").trim();
+        const normTitle = normalizeTitle(cleanTitle);
+        if (!normTitle || existingNormalizedTitles.has(normTitle) || seenInThisRun.has(normTitle)) {
+          continue;
+        }
+        seenInThisRun.add(normTitle);
+
+        const keyById = `${prevDateStr}_${ev.id}_${targetDateStr}`;
+        const keyByTitle = `${prevDateStr}_title:${normTitle}_${targetDateStr}`;
         const prevDmy = Renderer.formatIsoToDmy(prevDateStr);
         const carryTag = `[Dồn từ ${prevDmy}]`;
-
-        const alreadyExists = (currentDayEvents || []).some((cur) => {
-          const curTitle = (cur.summary || "").replace(/^✅\s*/, "").trim();
-          const curDesc = cur.description || "";
-          return curTitle === cleanTitle && (curDesc.includes(carryTag) || Boolean(carryoverState[key]?.newEventId));
-        });
 
         const startDt = new Date(ev.start.dateTime);
         const endDt = ev.end?.dateTime ? new Date(ev.end.dateTime) : new Date(startDt.getTime() + 3600000);
@@ -410,8 +488,8 @@ window.GoogleCalendarManager = (function () {
         const pendingSubtasks = (checklistState[ev.id] || []).filter((t) => !t.done);
         const completedSubtasks = (checklistState[ev.id] || []).filter((t) => t.done);
 
-        let createdId = carryoverState[key]?.newEventId || "";
-        if (!alreadyExists && !createdId) {
+        let createdId = carryoverState[keyById]?.newEventId || carryoverState[keyByTitle]?.newEventId || "";
+        if (!createdId) {
           const descParts = [];
           if (ev.description && !ev.description.includes("[Dồn từ ")) {
             descParts.push(ev.description);
@@ -426,6 +504,7 @@ window.GoogleCalendarManager = (function () {
           });
           if (inserted.ok && inserted.data?.id) {
             createdId = inserted.data.id;
+            existingNormalizedTitles.add(normTitle);
           }
         }
 
@@ -445,12 +524,14 @@ window.GoogleCalendarManager = (function () {
           saveChecklist();
         }
 
-        carryoverState[key] = {
+        const record = {
           movedAt: new Date().toISOString(),
           newEventId: createdId || null
         };
+        carryoverState[keyById] = record;
+        carryoverState[keyByTitle] = record;
         saveCarryoverState();
-        if (!alreadyExists) movedCount++;
+        movedCount++;
       }
 
       if (movedCount > 0) {
@@ -463,7 +544,7 @@ window.GoogleCalendarManager = (function () {
     }
   }
 
-  async function loadEvents({ skipRefresh = false, manualCarryOver = false } = {}) {
+  async function loadEvents({ skipRefresh = false, manualCarryOver = false, manualDedup = false } = {}) {
     const container = (await waitForCalendarContainer(1500)) || document.getElementById("calendarEventsContainer");
     if (!container) return;
 
@@ -496,6 +577,17 @@ window.GoogleCalendarManager = (function () {
         return;
       }
       cachedEvents = res.items || [];
+
+      if (manualDedup) {
+        const removed = await deduplicateCurrentDayEvents(cachedEvents);
+        if (removed > 0) {
+          notify(`🧹 Đã gộp và xóa ${removed} đầu việc bị trùng trong ngày.`);
+          const refreshed = await Api.fetchEventsForDate(selectedDateStr);
+          if (refreshed.ok) cachedEvents = refreshed.items || [];
+        } else {
+          notify("Không có đầu việc nào bị trùng trong ngày.");
+        }
+      }
 
       const carried = await carryOverUnfinishedFromPrevDay(selectedDateStr, cachedEvents, {
         manualTrigger: manualCarryOver
@@ -681,6 +773,7 @@ window.GoogleCalendarManager = (function () {
     }
     if (e.target.closest("#refreshCalendarBtn")) { e.preventDefault(); loadEvents(); return; }
     if (e.target.closest("#calCarryOverBtn")) { e.preventDefault(); loadEvents({ manualCarryOver: true }); return; }
+    if (e.target.closest("#calDedupBtn")) { e.preventDefault(); loadEvents({ manualDedup: true }); return; }
 
     if (e.target.closest("#calPrevDayBtn")) { editingEventId = null; manualCreateDraft = null; selectedDateStr = H.shiftDateStr(selectedDateStr, -1); loadEvents(); return; }
     if (e.target.closest("#calNextDayBtn")) { editingEventId = null; manualCreateDraft = null; selectedDateStr = H.shiftDateStr(selectedDateStr, 1); loadEvents(); return; }
