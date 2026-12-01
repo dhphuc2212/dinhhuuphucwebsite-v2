@@ -3,10 +3,26 @@ window.SecondBrainApi = (function () {
     return window.DhpApi.request("/api/brain");
   }
 
-  async function saveManual(payload) {
+  async function ingestItem(payload) {
     return window.DhpApi.request("/api/brain", {
       method: "POST",
       body: JSON.stringify(payload)
+    });
+  }
+
+  async function saveManual(payload) {
+    return ingestItem(payload);
+  }
+
+  async function askBrain(question, history = []) {
+    return window.DhpApi.request("/api/brain/ask", {
+      method: "POST",
+      body: JSON.stringify({
+        question,
+        history,
+        today: window.DhpUtils?.getTodayIso ? window.DhpUtils.getTodayIso() : "",
+        timezone: window.DhpUtils?.getTimezone ? window.DhpUtils.getTimezone() : "Asia/Ho_Chi_Minh"
+      })
     });
   }
 
@@ -16,18 +32,5 @@ window.SecondBrainApi = (function () {
     });
   }
 
-  async function chatOrIngest(message, mode, history = []) {
-    return window.DhpApi.request("/api/chat", {
-      method: "POST",
-      body: JSON.stringify({
-        message,
-        today: window.DhpUtils.getTodayIso(),
-        timezone: window.DhpUtils.getTimezone(),
-        history,
-        mode
-      })
-    });
-  }
-
-  return { listItems, saveManual, deleteItem, chatOrIngest };
+  return { listItems, ingestItem, saveManual, askBrain, deleteItem };
 })();
