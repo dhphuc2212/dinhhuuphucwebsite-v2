@@ -232,9 +232,11 @@ window.GoogleCalendarManager = (function () {
   }
 
   function isEventCompleted(ev) {
+    if (!ev) return false;
     if (typeof eventDoneState[ev.id] === "boolean") return eventDoneState[ev.id];
     if (ev.extendedProperties?.private?.dhpDone === "1") return true;
-    return (ev.summary || "").startsWith("✅ ");
+    if ((ev.summary || "").startsWith("✅ ")) return true;
+    return false;
   }
 
   function syncUI() {
@@ -373,6 +375,8 @@ window.GoogleCalendarManager = (function () {
       if (!manualTrigger && carryoverState[key]) return false;
 
       const evDone = isEventCompleted(ev);
+      if (evDone) return false;
+
       const pendingSubtasks = (checklistState[ev.id] || []).filter((t) => !t.done);
       return !evDone || pendingSubtasks.length > 0;
     });
@@ -388,10 +392,15 @@ window.GoogleCalendarManager = (function () {
     try {
       for (const ev of candidates) {
         const key = `${prevDateStr}_${ev.id}_${targetDateStr}`;
-        const cleanTitle = (ev.summary || "Lịch làm việc").replace(/^✅\s*/, "");
-        const alreadyExists = (currentDayEvents || []).some(
-          (cur) => (cur.summary || "").replace(/^✅\s*/, "").trim() === cleanTitle.trim()
-        );
+        const cleanTitle = (ev.summary || "Lịch làm việc").replace(/^✅\s*/, "").trim();
+        const prevDmy = Renderer.formatIsoToDmy(prevDateStr);
+        const carryTag = `[Dồn từ ${prevDmy}]`;
+
+        const alreadyExists = (currentDayEvents || []).some((cur) => {
+          const curTitle = (cur.summary || "").replace(/^✅\s*/, "").trim();
+          const curDesc = cur.description || "";
+          return curTitle === cleanTitle && (curDesc.includes(carryTag) || Boolean(carryoverState[key]?.newEventId));
+        });
 
         const startDt = new Date(ev.start.dateTime);
         const endDt = ev.end?.dateTime ? new Date(ev.end.dateTime) : new Date(startDt.getTime() + 3600000);
@@ -404,8 +413,10 @@ window.GoogleCalendarManager = (function () {
         let createdId = carryoverState[key]?.newEventId || "";
         if (!alreadyExists && !createdId) {
           const descParts = [];
-          if (ev.description) descParts.push(ev.description);
-          descParts.push(`[Dồn từ ${Renderer.formatIsoToDmy(prevDateStr)}]`);
+          if (ev.description && !ev.description.includes("[Dồn từ ")) {
+            descParts.push(ev.description);
+          }
+          descParts.push(carryTag);
 
           const inserted = await Api.insertEvent({
             summary: cleanTitle,
@@ -439,7 +450,7 @@ window.GoogleCalendarManager = (function () {
           newEventId: createdId || null
         };
         saveCarryoverState();
-        movedCount++;
+        if (!alreadyExists) movedCount++;
       }
 
       if (movedCount > 0) {
@@ -573,6 +584,8 @@ window.GoogleCalendarManager = (function () {
     if (ev) {
       const cleanSummary = (ev.summary || "").replace(/^✅\s*/, "");
       ev.summary = isDone ? `✅ ${cleanSummary}` : cleanSummary;
+      if (!ev.extendedProperties) ev.extendedProperties = {};
+      ev.extendedProperties.private = { ...(ev.extendedProperties.private || {}), dhpDone: isDone ? "1" : "0" };
       await Api.patchEvent(eventId, {
         summary: ev.summary,
         extendedProperties: { private: { dhpDone: isDone ? "1" : "0" } }
