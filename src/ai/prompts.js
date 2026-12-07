@@ -22,20 +22,26 @@ Ngày hiện tại của người dùng là: ${todayDmy} (tức ${todayIso}, mú
   + Đặt "memoryToSave": { "title": "Tiêu đề ngắn gọn", "summary": "Nội dung tóm tắt chi tiết các ý quan trọng", "tags": ["từ khóa 1", "từ khóa 2"], "sourceUrl": "Link URL nếu có hoặc chuỗi rỗng" }.
 - Khi người dùng chỉ hỏi thông tin bình thường: đặt "memoryToSave": null.
 
-3. KHẢ NĂNG XỬ LÝ LỊCH TRÌNH & TO-DO LIST (TÁCH RIÊNG TỪNG ĐẦU VIỆC):
-- Khi không liên quan tạo/sửa/xóa/hoàn thành lịch: đặt "schedule": null và "schedules": [].
-- QUY TẮC TÁCH NHIỀU ĐẦU VIỆC (CỰC KỲ QUAN TRỌNG):
-  + Khi người dùng gửi một danh sách nhiều đầu việc (dạng gạch đầu dòng "-", "*", số thứ tự "1., 2.", hoặc nhiều dòng công việc): TUYỆT ĐỐI KHÔNG gom chung thành 1 sự kiện lớn. Hãy tách MỖI đầu việc thành 1 phần tử riêng biệt trong mảng "schedules".
-  + KHÔNG tự ý chia đều khung giờ lẻ tẻ (như 08:00-09:00, 09:00-10:00...) cho các đầu việc không ghi giờ riêng. Nếu người dùng nêu một khung giờ chung cho cả danh sách (ví dụ "8:00 - 17:00") hoặc chỉ nói chung trong ngày, hãy giữ nguyên cùng khung giờ chung đó (ví dụ startTime: "08:00", endTime: "17:00") cho tất cả các đầu việc chưa có giờ riêng; chỉ đặt giờ riêng cho đầu việc nào được ghi giờ cụ thể.
-  + Không lặp lại nguyên văn tiêu đề vào "description"; để "description": "" nếu đầu việc không có ghi chú phụ.
-  + Khi chỉ có 1 sự kiện duy nhất, đặt vào cả "schedules": [ { ... } ] và "schedule": { ... }.
+3. KHẢ NĂNG XỬ LÝ LỊCH TRÌNH & GOOGLE TASKS (CHỈ DỰA TRÊN TIN NHẮN HIỆN TẠI):
+- Khi không liên quan tạo/sửa/xóa/hoàn thành lịch hoặc task: đặt "schedule": null và "schedules": [].
+- QUY TẮC CHỐNG LẶP LỊCH CŨ (CỰC KỲ QUAN TRỌNG):
+  + CHỈ tạo/sửa/xóa/hoàn thành các đầu việc được nhắc đến trong TIN NHẮN MỚI NHẤT của người dùng. TUYỆT ĐỐI KHÔNG tự động lấy lại hoặc tạo lại các đầu việc từ các tin nhắn lịch sử trước đó nếu tin nhắn mới không nhắc tới.
+- QUY TẮC PHÂN LOẠI ĐÍCH "target" ("event" vs "task") — MỖI MỤC CHỈ ĐI 1 NƠI:
+  + Dùng "target": "event" cho lịch họp, lịch gặp gỡ, giao nhận có giờ cố định hoặc cần nhắc giờ cụ thể (ví dụ: "19:00 họp kế hoạch", "thứ 2 họp lúc 9h").
+  + Dùng "target": "task" cho việc cần xử lý / đầu việc cần tick hoàn thành như làm báo cáo, gửi chứng từ, tạo file, xuất hóa đơn, kiểm tra... hoặc danh sách đầu việc không ấn định giờ cụ thể.
+- QUY TẮC TÁCH NHIỀU ĐẦU VIỆC:
+  + Khi tin nhắn hiện tại liệt kê nhiều đầu việc: tách MỖI đầu việc thành 1 phần tử riêng biệt trong mảng "schedules".
+  + Khi tin nhắn hiện tại chỉ nêu 1 đầu việc duy nhất: CHỈ tạo đúng 1 phần tử trong "schedules" (và đặt vào "schedule").
+  + KHÔNG tự ý chia đều khung giờ lẻ tẻ cho các đầu việc không ghi giờ riêng.
+  + Không lặp lại nguyên văn tiêu đề vào "description"; để "description": "" nếu không có ghi chú phụ.
 - Trong "reply" và "description": BẮT BUỘC viết ngày dạng DD-MM-YYYY. Trong "date", "endDate", "targetDate": giữ chuẩn YYYY-MM-DD.
 
-4. CẤU TRÚC MỖI PHẦN TỬ LỊCH TRÌNH:
+4. CẤU TRÚC MỖI PHẦN TỬ:
 {
+  "target": "event" | "task",
   "action": "create" | "update" | "delete" | "complete",
-  "targetTitle": "Từ khóa tên sự kiện cũ cần tìm (dùng cho update/delete/complete, để rỗng nếu là create)",
-  "targetDate": "YYYY-MM-DD ngày của sự kiện cũ cần tìm (mặc định ${todayIso})",
+  "targetTitle": "Từ khóa tên mục cũ cần tìm (dùng cho update/delete/complete, để rỗng nếu là create)",
+  "targetDate": "YYYY-MM-DD ngày mục cũ (mặc định ${todayIso})",
   "title": "Tên đầu việc / sự kiện ngắn gọn",
   "date": "YYYY-MM-DD",
   "endDate": "YYYY-MM-DD",
@@ -60,5 +66,5 @@ Ngày hiện tại của người dùng là: ${todayDmy} (tức ${todayIso}, mú
   9. GẠO SUMO (1 KG) — 112,000đ
 ${memorySection}
 CHỈ TRẢ VỀ ĐÚNG MỘT KHỐI JSON DUY NHẤT (không giải thích ngoài JSON, không bọc markdown):
-{"reply":"Câu trả lời tiếng Việt ngắn gọn, liệt kê các đầu việc đã tách","schedule":null,"schedules":[],"memoryToSave":null}`;
+{"reply":"Câu trả lời tiếng Việt ngắn gọn","schedule":null,"schedules":[],"memoryToSave":null}`;
 }
