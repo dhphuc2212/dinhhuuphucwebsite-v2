@@ -11,6 +11,7 @@ window.GoogleCalendarManager = (function () {
   let cachedEvents = [];
   let cachedTasks = [];
   let editingEventId = null;
+  let editingTaskId = null;
   let manualCreateDraft = null;
   let liveTickTimer = null;
 
@@ -212,6 +213,7 @@ window.GoogleCalendarManager = (function () {
 
   function openManualCreate(customStartTime = "", itemType = "event") {
     editingEventId = null;
+    editingTaskId = null;
     const typeNorm = itemType === "task" ? "task" : "event";
     if (customStartTime) {
       const normStart = H.normalizeTime(customStartTime, "09:00");
@@ -332,6 +334,7 @@ window.GoogleCalendarManager = (function () {
       cachedEvents,
       cachedTasks,
       editingEventId,
+      editingTaskId,
       manualCreateDraft,
       checklistState,
       eventCategoryState,
@@ -343,12 +346,12 @@ window.GoogleCalendarManager = (function () {
     if (liveTickTimer) clearInterval(liveTickTimer);
     liveTickTimer = setInterval(() => {
       const realToday = H.getTodayStr();
-      if (selectedDateStr < realToday && !editingEventId && !manualCreateDraft) {
+      if (selectedDateStr < realToday && !editingEventId && !editingTaskId && !manualCreateDraft) {
         selectedDateStr = realToday;
         loadEvents({ skipRefresh: true });
         return;
       }
-      if (selectedDateStr === realToday && (cachedEvents.length > 0 || cachedTasks.length > 0) && !editingEventId && !manualCreateDraft) {
+      if (selectedDateStr === realToday && (cachedEvents.length > 0 || cachedTasks.length > 0) && !editingEventId && !editingTaskId && !manualCreateDraft) {
         refreshView();
       }
     }, 60000);
@@ -455,6 +458,28 @@ window.GoogleCalendarManager = (function () {
     return true;
   }
 
+  async function updateTaskItem(taskId, { title, date, notes, category }) {
+    if (!TasksApi?.updateTask) return false;
+    if (category) {
+      eventCategoryState[taskId] = category;
+      saveCategoryState();
+    }
+    const updated = await TasksApi.updateTask(taskId, {
+      title: title || "Công việc cần xử lý",
+      date: date || selectedDateStr,
+      notes: notes ?? ""
+    });
+    if (!updated) {
+      notify("Không thể cập nhật Task trên Google Tasks.");
+      return false;
+    }
+    editingTaskId = null;
+    if (date) selectedDateStr = date;
+    notify("Đã lưu thay đổi lên Google Tasks!");
+    await loadEvents({ skipRefresh: true });
+    return true;
+  }
+
   async function toggleTaskDone(taskId, completed) {
     if (!TasksApi?.toggleTaskCompleted) return;
     const updated = await TasksApi.toggleTaskCompleted(taskId, completed);
@@ -470,8 +495,11 @@ window.GoogleCalendarManager = (function () {
     if (!taskId || !TasksApi?.deleteTask) return false;
     const ok = await TasksApi.deleteTask(taskId);
     if (ok) {
+      delete checklistState[taskId];
       delete eventCategoryState[taskId];
+      saveChecklist();
       saveCategoryState();
+      if (editingTaskId === taskId) editingTaskId = null;
       notify(`Đã xóa Task "${title || ""}" khỏi Google Tasks.`);
       await loadEvents({ skipRefresh: true });
       return true;
@@ -620,6 +648,7 @@ window.GoogleCalendarManager = (function () {
     cachedEvents = [];
     cachedTasks = [];
     editingEventId = null;
+    editingTaskId = null;
     manualCreateDraft = null;
     await Api.logout();
     syncUI();
@@ -674,9 +703,9 @@ window.GoogleCalendarManager = (function () {
     if (e.target.closest("#refreshCalendarBtn")) { e.preventDefault(); loadEvents(); return; }
     if (e.target.closest("#calCarryOverBtn")) { e.preventDefault(); loadEvents({ manualCarryOver: true }); return; }
 
-    if (e.target.closest("#calPrevDayBtn")) { editingEventId = null; manualCreateDraft = null; selectedDateStr = H.shiftDateStr(selectedDateStr, -1); loadEvents(); return; }
-    if (e.target.closest("#calNextDayBtn")) { editingEventId = null; manualCreateDraft = null; selectedDateStr = H.shiftDateStr(selectedDateStr, 1); loadEvents(); return; }
-    if (e.target.closest("#calTodayBtn")) { editingEventId = null; manualCreateDraft = null; selectedDateStr = H.getTodayStr(); loadEvents(); return; }
+    if (e.target.closest("#calPrevDayBtn")) { editingEventId = null; editingTaskId = null; manualCreateDraft = null; selectedDateStr = H.shiftDateStr(selectedDateStr, -1); loadEvents(); return; }
+    if (e.target.closest("#calNextDayBtn")) { editingEventId = null; editingTaskId = null; manualCreateDraft = null; selectedDateStr = H.shiftDateStr(selectedDateStr, 1); loadEvents(); return; }
+    if (e.target.closest("#calTodayBtn")) { editingEventId = null; editingTaskId = null; manualCreateDraft = null; selectedDateStr = H.getTodayStr(); loadEvents(); return; }
 
     if (e.target.closest("#calOpenManualCreateBtn")) {
       e.preventDefault();
@@ -692,6 +721,58 @@ window.GoogleCalendarManager = (function () {
     }
     if (e.target.closest(".dhp-manual-empty-btn")) { e.preventDefault(); openManualCreate("", "event"); return; }
     if (e.target.closest(".cancel-manual-create-btn")) { e.preventDefault(); manualCreateDraft = null; refreshView(); return; }
+
+    const editTaskBtn = e.target.closest(".dhp-edit-task-btn");
+    if (editTaskBtn) {
+      e.preventDefault();
+      manualCreateDraft = null;
+      editingEventId = null;
+      editingTaskId = editingTaskId === editTaskBtn.dataset.taskId ? null : editTaskBtn.dataset.taskId;
+      refreshView();
+      return;
+    }
+    if (e.target.closest(".cancel-edit-task-btn")) {
+      e.preventDefault();
+      editingTaskId = null;
+      refreshView();
+      return;
+    }
+    const saveEditTaskBtn = e.target.closest(".save-edit-task-btn");
+    if (saveEditTaskBtn) {
+      e.preventDefault();
+      const box = saveEditTaskBtn.closest(".dhp-edit-box");
+      if (box) {
+        const titleVal = box.querySelector(".edit-task-title-input")?.value.trim();
+        if (!titleVal) { notify("Vui lòng nhập tên Task."); return; }
+        saveEditTaskBtn.disabled = true;
+        saveEditTaskBtn.textContent = "Đang lưu...";
+        updateTaskItem(saveEditTaskBtn.dataset.taskId, {
+          title: titleVal,
+          date: box.querySelector(".edit-task-date-input")?.value || selectedDateStr,
+          notes: box.querySelector(".edit-task-notes-input")?.value.trim() || "",
+          category: box.querySelector(".edit-task-category-select")?.value || ""
+        });
+      }
+      return;
+    }
+
+    if (e.target.closest("#calClearCompletedTasksBtn")) {
+      e.preventDefault();
+      const doneIds = cachedTasks.filter((t) => t.status === "completed").map((t) => t.id);
+      if (doneIds.length === 0) return;
+      if (!window.confirm(`Xóa vĩnh viễn ${doneIds.length} Task đã hoàn thành khỏi Google Tasks?`)) return;
+      TasksApi.clearCompletedTasks(doneIds).then((cnt) => {
+        doneIds.forEach((id) => {
+          delete checklistState[id];
+          delete eventCategoryState[id];
+        });
+        saveChecklist();
+        saveCategoryState();
+        notify(`🧹 Đã dọn ${cnt} Task đã hoàn thành.`);
+        loadEvents({ skipRefresh: true });
+      });
+      return;
+    }
 
     const delTaskBtn = e.target.closest(".dhp-delete-task-btn");
     if (delTaskBtn) {
@@ -739,7 +820,7 @@ window.GoogleCalendarManager = (function () {
     }
 
     const editBtn = e.target.closest(".edit-event-btn");
-    if (editBtn) { e.preventDefault(); manualCreateDraft = null; editingEventId = editingEventId === editBtn.dataset.eventId ? null : editBtn.dataset.eventId; refreshView(); return; }
+    if (editBtn) { e.preventDefault(); manualCreateDraft = null; editingTaskId = null; editingEventId = editingEventId === editBtn.dataset.eventId ? null : editBtn.dataset.eventId; refreshView(); return; }
     if (e.target.closest(".cancel-edit-btn")) { e.preventDefault(); editingEventId = null; refreshView(); return; }
 
     const saveEditBtn = e.target.closest(".save-edit-btn");
@@ -794,7 +875,7 @@ window.GoogleCalendarManager = (function () {
     const addSubtaskBtn = e.target.closest(".dhp-add-subtask");
     if (addSubtaskBtn) {
       const evId = addSubtaskBtn.dataset.eventId;
-      const text = window.prompt("Nhập đầu việc nhỏ cần chuẩn bị cho lịch này:");
+      const text = window.prompt("Nhập đầu việc nhỏ cần chuẩn bị:");
       if (text && text.trim()) {
         if (!checklistState[evId]) checklistState[evId] = [];
         checklistState[evId].push({ text: text.trim(), done: false });
@@ -811,11 +892,11 @@ window.GoogleCalendarManager = (function () {
       const idx = Number(editSubtaskBtn.dataset.taskIdx);
       const item = checklistState[evId]?.[idx];
       if (!item) return;
-      const updatedText = window.prompt("Chỉnh sửa đầu việc chuẩn bị:", item.text || "");
+      const updatedText = window.prompt("Chỉnh sửa đầu việc:", item.text || "");
       if (updatedText !== null && updatedText.trim()) {
         item.text = updatedText.trim();
         saveChecklist();
-        notify("Đã cập nhật đầu việc chuẩn bị.");
+        notify("Đã cập nhật đầu việc.");
         refreshView();
       }
       return;
@@ -830,7 +911,7 @@ window.GoogleCalendarManager = (function () {
       checklistState[evId].splice(idx, 1);
       if (checklistState[evId].length === 0) delete checklistState[evId];
       saveChecklist();
-      notify("Đã xóa đầu việc chuẩn bị.");
+      notify("Đã xóa đầu việc.");
       refreshView();
       return;
     }
@@ -851,7 +932,7 @@ window.GoogleCalendarManager = (function () {
       refreshView();
       return;
     }
-    if (e.target.id === "calDatePickerInput" && e.target.value) { editingEventId = null; manualCreateDraft = null; selectedDateStr = e.target.value; loadEvents(); return; }
+    if (e.target.id === "calDatePickerInput" && e.target.value) { editingEventId = null; editingTaskId = null; manualCreateDraft = null; selectedDateStr = e.target.value; loadEvents(); return; }
     if (e.target.id === "calHideBirthdayToggle") { hideBirthdays = Boolean(e.target.checked); refreshView(); return; }
     if (e.target.classList.contains("dhp-gcal-task-done-cb")) { toggleTaskDone(e.target.dataset.taskId, Boolean(e.target.checked)); return; }
     if (e.target.classList.contains("dhp-event-done-cb")) { toggleEventDone(e.target.dataset.eventId, Boolean(e.target.checked)); return; }
@@ -910,6 +991,7 @@ window.GoogleCalendarManager = (function () {
     loadEvents,
     createEvent,
     createTaskItem,
+    updateTaskItem,
     updateEvent,
     toggleEventDone,
     toggleTaskDone,
@@ -926,7 +1008,7 @@ window.GoogleCalendarManager = (function () {
         getSelectedDate: () => selectedDateStr,
         getCachedEvents: () => cachedEvents,
         getCachedTasks: () => cachedTasks,
-        taskActions: { createTaskItem, toggleTaskDone, deleteTaskSilent },
+        taskActions: { createTaskItem, updateTaskItem, toggleTaskDone, deleteTaskSilent },
         selectAndLoadDate: async (d) => { selectedDateStr = d; await loadEvents(); }
       }),
     bindSectionEvents
