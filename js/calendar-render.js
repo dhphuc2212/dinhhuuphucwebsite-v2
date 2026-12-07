@@ -1,5 +1,6 @@
 window.CalendarRenderer = (function () {
   const H = window.CalendarHelpers;
+  const TasksApi = window.GoogleTasksApi;
 
   function toInputTime(dateObj) {
     return `${String(dateObj.getHours()).padStart(2, "0")}:${String(dateObj.getMinutes()).padStart(2, "0")}`;
@@ -27,30 +28,37 @@ window.CalendarRenderer = (function () {
   function renderManualCreateBox(manualCreateDraft, selectedDateStr) {
     if (!manualCreateDraft) return "";
     const draftDate = manualCreateDraft.date || selectedDateStr;
+    const isTaskMode = (manualCreateDraft.itemType || "event") === "task";
     return `
       <div class="dhp-manual-create-box" id="manualCreateBox">
         <div class="dhp-manual-create-header">
-          <span>➕ Thêm lịch làm việc mới</span>
+          <span>➕ Thêm mục mới</span>
           <span class="dhp-date-hint">Ngày: ${H.escapeHtml(formatIsoToDmy(draftDate))}</span>
         </div>
-        <input type="text" class="dhp-edit-input manual-title-input" placeholder="Nhập tên công việc / sự kiện (VD: Họp kế hoạch Gạo Ông Du)" />
         <div class="dhp-edit-grid">
+          <select class="dhp-edit-input manual-type-select">
+            <option value="event" ${!isTaskMode ? "selected" : ""}>📅 Google Calendar (Lịch có giờ)</option>
+            <option value="task" ${isTaskMode ? "selected" : ""}>☑️ Google Tasks (Việc cần tick hoàn thành)</option>
+          </select>
           <input type="date" class="dhp-edit-input manual-date-input" value="${H.escapeHtml(draftDate)}" />
+          ${renderCategorySelect("manual-category-select", manualCreateDraft.category || "Công Việc")}
+        </div>
+        <input type="text" class="dhp-edit-input manual-title-input" placeholder="Nhập tên công việc / sự kiện (VD: Họp kế hoạch Gạo Ông Du hoặc Hoàn thành báo cáo)" />
+        <div class="dhp-edit-grid manual-time-row" style="${isTaskMode ? "display:none;" : ""}">
           <input type="time" class="dhp-edit-input manual-start-input" value="${H.escapeHtml(
             manualCreateDraft.startTime || "09:00"
           )}" />
           <input type="time" class="dhp-edit-input manual-end-input" value="${H.escapeHtml(
             manualCreateDraft.endTime || "10:00"
           )}" />
-        </div>
-        <div class="dhp-edit-grid">
-          <input type="text" class="dhp-edit-input manual-desc-input" placeholder="Ghi chú chi tiết hoặc địa điểm (tùy chọn)" />
-          ${renderCategorySelect("manual-category-select", manualCreateDraft.category || "Công Việc")}
           <div></div>
         </div>
+        <input type="text" class="dhp-edit-input manual-desc-input" placeholder="Ghi chú chi tiết hoặc địa điểm (tùy chọn)" />
         <div class="dhp-edit-actions">
           <button type="button" class="btn btn-outline btn-sm cancel-manual-create-btn">Hủy</button>
-          <button type="button" class="btn btn-primary btn-sm save-manual-create-btn">Lưu vào Google Calendar</button>
+          <button type="button" class="btn btn-primary btn-sm save-manual-create-btn">${
+            isTaskMode ? "Lưu vào Google Tasks" : "Lưu vào Google Calendar"
+          }</button>
         </div>
       </div>
     `;
@@ -61,6 +69,7 @@ window.CalendarRenderer = (function () {
     hideBirthdays,
     sortCategoryFilter = "ALL",
     cachedEvents,
+    cachedTasks = [],
     editingEventId,
     manualCreateDraft,
     checklistState,
@@ -106,8 +115,22 @@ window.CalendarRenderer = (function () {
       }
     }
 
-    const completedCount = timedItems.filter((item) => isEventCompleted(item)).length;
-    const summaryText = `Hoàn thành: ${completedCount}/${timedItems.length} đầu việc`;
+    const normalizedTasks = (cachedTasks || []).map((t) => {
+      const done = t.status === "completed";
+      const dueStr = TasksApi?.extractDueDateStr ? TasksApi.extractDueDateStr(t.due) : "";
+      const isCarryoverUnfinished = !done && dueStr && dueStr < selectedDateStr;
+      const cat = H.classifyEvent(t.title || "", t.notes || "", eventCategoryState[t.id] || "Công Việc");
+      return { ...t, done, dueStr, isCarryoverUnfinished, cat };
+    });
+
+    const pendingTasksCount = normalizedTasks.filter((t) => !t.done).length;
+    const completedCount =
+      timedItems.filter((item) => isEventCompleted(item)).length +
+      normalizedTasks.filter((t) => t.done).length;
+    const totalCount = timedItems.length + normalizedTasks.length;
+    const summaryText = `Hoàn thành: ${completedCount}/${totalCount} mục${
+      pendingTasksCount > 0 ? ` • Nhắc: ${pendingTasksCount} Task chưa xong` : ""
+    }`;
 
     const sortOptionsHtml = [
       `<option value="ALL" ${sortCategoryFilter === "ALL" ? "selected" : ""}>Tất cả nhãn (Theo giờ)</option>`,
@@ -140,7 +163,8 @@ window.CalendarRenderer = (function () {
               ${sortOptionsHtml}
             </select>
             <div class="dhp-nav-right">
-              <button type="button" class="btn btn-outline btn-sm" id="calCarryOverBtn" title="Kéo việc chưa hoàn thành từ ngày hôm trước">↪ Dồn việc dở</button>
+              <button type="button" class="btn btn-outline btn-sm" id="calCarryOverBtn" title="Kiểm tra việc chưa hoàn thành từ ngày trước">↪ Dồn việc dở</button>
+              <button type="button" class="btn btn-outline btn-sm" id="calOpenManualTaskBtn">+ Thêm Task</button>
               <button type="button" class="btn btn-primary btn-sm" id="calOpenManualCreateBtn">+ Thêm lịch</button>
             </div>
           </div>
@@ -160,6 +184,58 @@ window.CalendarRenderer = (function () {
         ${renderManualCreateBox(manualCreateDraft, selectedDateStr)}
     `;
 
+    // KHỐI GOOGLE TASKS: Tick hoàn thành trực tiếp + giữ task chưa xong qua ngày mới
+    if (normalizedTasks.length > 0) {
+      html += `
+        <div class="dhp-allday-strip" style="flex-direction:column;align-items:stretch;gap:8px;padding:12px 14px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+            <strong style="font-size:0.88rem;">☑️ Google Tasks (${normalizedTasks.filter((t) => t.done).length}/${normalizedTasks.length} hoàn thành)</strong>
+            ${
+              pendingTasksCount > 0
+                ? `<span class="dhp-badge dhp-badge-overdue">⏰ Còn ${pendingTasksCount} Task chưa tick xong</span>`
+                : `<span class="dhp-badge dhp-badge-done">✓ Đã xong hết Task</span>`
+            }
+          </div>
+      `;
+
+      normalizedTasks.forEach((task) => {
+        const safeTaskId = H.escapeHtml(task.id || "");
+        const safeTaskTitle = H.escapeHtml(task.title || "(Không có tên)");
+        const fromPrevBadge = task.isCarryoverUnfinished
+          ? `<span class="dhp-badge dhp-badge-countdown">↪ Chưa xong từ ${H.escapeHtml(formatIsoToDmy(task.dueStr))}</span>`
+          : "";
+        const remindBadge = !task.done
+          ? `<span class="dhp-badge dhp-badge-overdue">Nhắc: Chưa hoàn thành</span>`
+          : `<span class="dhp-badge dhp-badge-done">✓ Hoàn thành</span>`;
+
+        html += `
+          <div class="dhp-tl-card ${task.cat.cls}" style="margin:2px 0;padding:10px 12px;${task.done ? "opacity:0.72;" : ""}">
+            <div class="dhp-card-top">
+              <div style="flex:1;min-width:0;">
+                <div class="dhp-badges">
+                  <span class="dhp-badge ${task.cat.badgeCls}">Task • ${H.escapeHtml(task.cat.label)}</span>
+                  ${fromPrevBadge}
+                  ${remindBadge}
+                </div>
+                <label class="dhp-event-title-row" style="cursor:pointer;">
+                  <input type="checkbox" class="dhp-gcal-task-done-cb dhp-event-done-cb" data-task-id="${safeTaskId}" ${
+                    task.done ? "checked" : ""
+                  } />
+                  <span class="dhp-card-title" style="${task.done ? "text-decoration:line-through;color:#64748b;" : ""}">${safeTaskTitle}</span>
+                </label>
+                ${task.notes ? `<div class="dhp-card-desc">${H.escapeHtml(task.notes)}</div>` : ""}
+              </div>
+              <div class="dhp-card-actions">
+                <button type="button" class="btn btn-outline btn-sm dhp-delete-task-btn" data-task-id="${safeTaskId}" data-task-title="${safeTaskTitle}" style="padding:2px 9px;font-size:0.75rem;">Xóa</button>
+              </div>
+            </div>
+          </div>
+        `;
+      });
+
+      html += `</div>`;
+    }
+
     if (allDayItems.length > 0) {
       html += `<div class="dhp-allday-strip"><span style="font-weight:600;color:#475569;">Cả ngày:</span>`;
       allDayItems.forEach((ev) => {
@@ -172,11 +248,18 @@ window.CalendarRenderer = (function () {
     if (timedItems.length === 0) {
       html += `
         <div class="calendar-empty-state" style="margin-top:4px;">
-          Không có lịch làm việc phù hợp trong ngày <strong>${H.escapeHtml(
-            H.formatDisplayDate(selectedDateStr)
-          )}</strong>.
+          ${
+            normalizedTasks.length > 0
+              ? `Không có lịch có khung giờ cố định trong ngày <strong>${H.escapeHtml(
+                  H.formatDisplayDate(selectedDateStr)
+                )}</strong>.`
+              : `Không có lịch làm việc phù hợp trong ngày <strong>${H.escapeHtml(
+                  H.formatDisplayDate(selectedDateStr)
+                )}</strong>.`
+          }
           <div class="dhp-empty-actions">
             <button type="button" class="btn btn-primary btn-sm dhp-manual-empty-btn">+ Thêm lịch thủ công</button>
+            <button type="button" class="btn btn-outline btn-sm" id="calOpenManualTaskEmptyBtn">+ Thêm Task cần làm</button>
             <button type="button" class="dhp-quick-add-btn" data-ai-prompt="1">+ Nhắn AI để lên lịch</button>
           </div>
         </div>
@@ -246,16 +329,11 @@ window.CalendarRenderer = (function () {
       const canModify = ev.eventType !== "birthday";
       const isEditing = editingEventId === ev.id;
 
-      const carriedMatch = (ev.description || "").match(/\[Dồn từ ([^\]]+)\]/i);
-      const carriedBadge = carriedMatch
-        ? `<span class="dhp-badge dhp-badge-countdown">↪ Dồn từ ${H.escapeHtml(carriedMatch[1])}</span>`
-        : "";
-
       let statusBadge = "";
       if (done) {
         statusBadge = `<span class="dhp-badge dhp-badge-done">✓ Đã hoàn thành</span>`;
       } else if (isOverdue) {
-        statusBadge = `<span class="dhp-badge dhp-badge-overdue">⏰ Trễ hạn</span>`;
+        statusBadge = `<span class="dhp-badge dhp-badge-overdue">⏰ Quá giờ</span>`;
       } else if (stateClass === "is-now") {
         const minsLeft = Math.max(1, Math.round((endMs - nowMs) / 60000));
         statusBadge = `<span class="dhp-badge dhp-badge-now">🔥 ĐANG DIỄN RA • Còn ${minsLeft}p</span>`;
@@ -323,7 +401,7 @@ window.CalendarRenderer = (function () {
         <div class="dhp-tl-row ${stateClass}">
           <div class="dhp-tl-time">
             <div>${startStr} – ${endStr}</div>
-            <span class="dhp-tl-dur">${done ? "Đã hoàn thành" : isOverdue ? "Trễ hạn" : durationStr}</span>
+            <span class="dhp-tl-dur">${done ? "Đã hoàn thành" : isOverdue ? "Quá giờ" : durationStr}</span>
           </div>
           <div class="dhp-tl-axis">
             <div class="dhp-tl-dot"></div>
@@ -342,7 +420,6 @@ window.CalendarRenderer = (function () {
                         )} ↻</button>`
                       : `<span class="dhp-badge ${cat.badgeCls}">${H.escapeHtml(cat.label)}</span>`
                   }
-                  ${carriedBadge}
                   ${statusBadge}
                 </div>
                 <div class="dhp-event-title-row">
