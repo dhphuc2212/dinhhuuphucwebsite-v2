@@ -1,6 +1,15 @@
 window.CalendarAiBridge = (function () {
   const R = window.CalendarRenderer;
 
+  function isTaskIntent(item = {}) {
+    if (String(item.target || "").toLowerCase() === "task") return true;
+    if (String(item.target || "").toLowerCase() === "event") return false;
+    const text = `${item.title || ""} ${item.targetTitle || ""} ${item.description || ""}`.toLowerCase();
+    const hasExplicitTime = Boolean(item.startTime && /^\d{1,2}:\d{2}$/.test(String(item.startTime).trim()));
+    if (hasExplicitTime && /họp|gặp|call|lịch|hẹn/.test(text)) return false;
+    return /báo cáo|file|làm|xử lý|gửi|kiểm tra|xuất|nhập|chuẩn bị|duyệt|chốt|sku|barcode|lấy hàng/.test(text);
+  }
+
   function findBestMatch(events, targetTitle) {
     const candidates = (events || []).filter((ev) => ev.eventType !== "birthday");
     if (candidates.length === 0) return null;
@@ -24,9 +33,38 @@ window.CalendarAiBridge = (function () {
 
   async function executeAiAction(schedule, ctx) {
     if (!schedule || typeof schedule !== "object") {
-      return { ok: false, message: "Dữ liệu lịch không hợp lệ." };
+      return { ok: false, message: "Dữ liệu không hợp lệ." };
     }
     const action = (schedule.action || "create").toLowerCase();
+    const useTask = isTaskIntent(schedule);
+
+    if (useTask && ctx.taskActions) {
+      if (action === "create") {
+        const ok = await ctx.taskActions.createTaskItem({
+          title: schedule.title || "Việc cần xử lý",
+          date: schedule.date || ctx.getSelectedDate(),
+          notes: schedule.description || "",
+          category: schedule.category || "Công Việc"
+        });
+        return { ok, message: ok ? "Đã thêm vào Google Tasks" : "Không thể thêm Task" };
+      }
+
+      const tasks = ctx.getCachedTasks ? ctx.getCachedTasks() : [];
+      const matchedTask = findBestMatch(
+        tasks.map((t) => ({ ...t, summary: t.title })),
+        schedule.targetTitle || schedule.title
+      );
+
+      if (action === "complete" && matchedTask) {
+        await ctx.taskActions.toggleTaskDone(matchedTask.id, typeof schedule.done === "boolean" ? schedule.done : true);
+        return { ok: true, message: "Đã cập nhật trạng thái Google Tasks" };
+      }
+
+      if (action === "delete" && matchedTask) {
+        const ok = await ctx.taskActions.deleteTaskSilent(matchedTask.id, matchedTask.title);
+        return { ok, message: ok ? "Đã xóa Task" : "Lỗi xóa Task" };
+      }
+    }
 
     if (action === "create") {
       const ok = await ctx.createEvent(schedule);
