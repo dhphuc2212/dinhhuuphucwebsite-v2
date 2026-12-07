@@ -33,13 +33,8 @@ window.GoogleTasksApi = (function () {
       const dueStr = extractDueDateStr(t.due);
       const isDone = t.status === "completed";
 
-      // Task thuộc đúng ngày đang xem (cả đã xong lẫn chưa xong)
       if (dueStr === selectedDateStr) return true;
-
-      // Task CHƯA hoàn thành (needsAction) từ các ngày trước đó vẫn hiện để tránh bị trôi
       if (!isDone && dueStr && dueStr < selectedDateStr) return true;
-
-      // Task chưa đặt ngày due nhưng đang chưa hoàn thành ở ngày hôm nay
       if (!isDone && !dueStr && selectedDateStr >= window.CalendarHelpers.getTodayStr()) return true;
 
       return false;
@@ -101,12 +96,22 @@ window.GoogleTasksApi = (function () {
     return res.status === 204 || res.ok;
   }
 
+  async function clearCompletedTasks(taskIds = []) {
+    let count = 0;
+    for (const id of taskIds) {
+      const ok = await deleteTask(id);
+      if (ok) count++;
+    }
+    return count;
+  }
+
   return {
     extractDueDateStr,
     fetchTasksForDate,
     createTask,
     updateTask,
     toggleTaskCompleted,
-    deleteTask
+    deleteTask,
+    clearCompletedTasks
   };
 })();
