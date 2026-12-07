@@ -7,7 +7,7 @@ window.CalendarAiBridge = (function () {
     const text = `${item.title || ""} ${item.targetTitle || ""} ${item.description || ""}`.toLowerCase();
     const hasExplicitTime = Boolean(item.startTime && /^\d{1,2}:\d{2}$/.test(String(item.startTime).trim()));
     if (hasExplicitTime && /họp|gặp|call|lịch|hẹn/.test(text)) return false;
-    return /báo cáo|file|làm|xử lý|gửi|kiểm tra|xuất|nhập|chuẩn bị|duyệt|chốt|sku|barcode|lấy hàng/.test(text);
+    return /báo cáo|file|làm|xử lý|gửi|kiểm tra|check|xuất|nhập|chuẩn bị|duyệt|chốt|sku|barcode|lấy hàng/.test(text);
   }
 
   function findBestMatch(events, targetTitle) {
@@ -54,6 +54,15 @@ window.CalendarAiBridge = (function () {
         tasks.map((t) => ({ ...t, summary: t.title })),
         schedule.targetTitle || schedule.title
       );
+
+      if (action === "update" && matchedTask) {
+        const ok = await ctx.taskActions.updateTaskItem(matchedTask.id, {
+          title: schedule.title || matchedTask.title,
+          date: schedule.date || undefined,
+          notes: schedule.description !== undefined ? schedule.description : matchedTask.notes || ""
+        });
+        return { ok, message: ok ? "Đã cập nhật Google Tasks" : "Lỗi cập nhật Task" };
+      }
 
       if (action === "complete" && matchedTask) {
         await ctx.taskActions.toggleTaskDone(matchedTask.id, typeof schedule.done === "boolean" ? schedule.done : true);
