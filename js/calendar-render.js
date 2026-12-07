@@ -71,6 +71,7 @@ window.CalendarRenderer = (function () {
     cachedEvents,
     cachedTasks = [],
     editingEventId,
+    editingTaskId = null,
     manualCreateDraft,
     checklistState,
     eventCategoryState = {},
@@ -115,7 +116,7 @@ window.CalendarRenderer = (function () {
       }
     }
 
-    const normalizedTasks = (cachedTasks || []).map((t) => {
+    let normalizedTasks = (cachedTasks || []).map((t) => {
       const done = t.status === "completed";
       const dueStr = TasksApi?.extractDueDateStr ? TasksApi.extractDueDateStr(t.due) : "";
       const isCarryoverUnfinished = !done && dueStr && dueStr < selectedDateStr;
@@ -123,10 +124,18 @@ window.CalendarRenderer = (function () {
       return { ...t, done, dueStr, isCarryoverUnfinished, cat };
     });
 
+    if (sortCategoryFilter && sortCategoryFilter !== "ALL" && sortCategoryFilter !== "SORT_BY_TAG") {
+      normalizedTasks = normalizedTasks.filter(
+        (t) => t.cat.label.toLowerCase() === sortCategoryFilter.toLowerCase()
+      );
+    } else if (sortCategoryFilter === "SORT_BY_TAG") {
+      normalizedTasks.sort((a, b) => (a.cat.order || 99) - (b.cat.order || 99));
+    }
+
     const pendingTasksCount = normalizedTasks.filter((t) => !t.done).length;
+    const completedTasksCount = normalizedTasks.filter((t) => t.done).length;
     const completedCount =
-      timedItems.filter((item) => isEventCompleted(item)).length +
-      normalizedTasks.filter((t) => t.done).length;
+      timedItems.filter((item) => isEventCompleted(item)).length + completedTasksCount;
     const totalCount = timedItems.length + normalizedTasks.length;
     const summaryText = `Hoàn thành: ${completedCount}/${totalCount} mục${
       pendingTasksCount > 0 ? ` • Nhắc: ${pendingTasksCount} Task chưa xong` : ""
@@ -184,36 +193,93 @@ window.CalendarRenderer = (function () {
         ${renderManualCreateBox(manualCreateDraft, selectedDateStr)}
     `;
 
-    // KHỐI GOOGLE TASKS: Tick hoàn thành trực tiếp + giữ task chưa xong qua ngày mới
     if (normalizedTasks.length > 0) {
       html += `
         <div class="dhp-allday-strip" style="flex-direction:column;align-items:stretch;gap:8px;padding:12px 14px;">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-            <strong style="font-size:0.88rem;">☑️ Google Tasks (${normalizedTasks.filter((t) => t.done).length}/${normalizedTasks.length} hoàn thành)</strong>
-            ${
-              pendingTasksCount > 0
-                ? `<span class="dhp-badge dhp-badge-overdue">⏰ Còn ${pendingTasksCount} Task chưa tick xong</span>`
-                : `<span class="dhp-badge dhp-badge-done">✓ Đã xong hết Task</span>`
-            }
+            <strong style="font-size:0.88rem;">☑️ Google Tasks (${completedTasksCount}/${normalizedTasks.length} hoàn thành)</strong>
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+              ${
+                completedTasksCount > 0
+                  ? `<button type="button" class="btn btn-outline btn-sm" id="calClearCompletedTasksBtn" style="padding:2px 9px;font-size:0.74rem;">🧹 Dọn ${completedTasksCount} Task đã xong</button>`
+                  : ""
+              }
+              ${
+                pendingTasksCount > 0
+                  ? `<span class="dhp-badge dhp-badge-overdue">⏰ Còn ${pendingTasksCount} Task chưa tick xong</span>`
+                  : `<span class="dhp-badge dhp-badge-done">✓ Đã xong hết Task</span>`
+              }
+            </div>
           </div>
       `;
 
       normalizedTasks.forEach((task) => {
         const safeTaskId = H.escapeHtml(task.id || "");
         const safeTaskTitle = H.escapeHtml(task.title || "(Không có tên)");
+        const isTaskEditing = editingTaskId === task.id;
+        const dueDisplay = task.dueStr ? formatIsoToDmy(task.dueStr) : "";
+
         const fromPrevBadge = task.isCarryoverUnfinished
-          ? `<span class="dhp-badge dhp-badge-countdown">↪ Chưa xong từ ${H.escapeHtml(formatIsoToDmy(task.dueStr))}</span>`
+          ? `<span class="dhp-badge dhp-badge-countdown">↪ Chưa xong từ ${H.escapeHtml(dueDisplay)}</span>`
+          : dueDisplay
+          ? `<span class="dhp-badge" style="background:rgba(148,163,184,0.16);color:#64748b;">📅 Hạn: ${H.escapeHtml(dueDisplay)}</span>`
           : "";
+
         const remindBadge = !task.done
           ? `<span class="dhp-badge dhp-badge-overdue">Nhắc: Chưa hoàn thành</span>`
           : `<span class="dhp-badge dhp-badge-done">✓ Hoàn thành</span>`;
+
+        const subtasks = checklistState[task.id] || [];
+        const subtasksHtml = subtasks
+          .map(
+            (st, stIdx) => `
+            <div class="dhp-subtask-row" style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+              <label class="dhp-subtask-item ${st.done ? "done" : ""}" style="flex:1;min-width:0;">
+                <input type="checkbox" class="dhp-task-checkbox" data-event-id="${safeTaskId}" data-task-idx="${stIdx}" ${
+                  st.done ? "checked" : ""
+                } />
+                <span>${H.escapeHtml(st.text)}</span>
+              </label>
+              <div style="display:inline-flex;align-items:center;gap:4px;flex-shrink:0;">
+                <button type="button" class="btn btn-outline btn-sm dhp-edit-subtask-btn" data-event-id="${safeTaskId}" data-task-idx="${stIdx}" style="padding:1px 7px;font-size:0.72rem;">Sửa</button>
+                <button type="button" class="btn btn-outline btn-sm dhp-del-subtask-btn" data-event-id="${safeTaskId}" data-task-idx="${stIdx}" style="padding:1px 7px;font-size:0.72rem;">Xóa</button>
+              </div>
+            </div>`
+          )
+          .join("");
+
+        const editTaskHtml = isTaskEditing
+          ? `
+            <div class="dhp-edit-box" data-edit-task-id="${safeTaskId}">
+              <input type="text" class="dhp-edit-input edit-task-title-input" value="${safeTaskTitle}" placeholder="Tên Task cần làm" />
+              <div class="dhp-edit-grid">
+                <input type="date" class="dhp-edit-input edit-task-date-input" value="${H.escapeHtml(
+                  task.dueStr || selectedDateStr
+                )}" />
+                ${renderCategorySelect("edit-task-category-select", task.cat.label)}
+                <div></div>
+              </div>
+              <input type="text" class="dhp-edit-input edit-task-notes-input" value="${H.escapeHtml(
+                task.notes || ""
+              )}" placeholder="Ghi chú chi tiết cho Task (tùy chọn)" />
+              <div class="dhp-edit-actions">
+                <button type="button" class="btn btn-outline btn-sm cancel-edit-task-btn">Hủy</button>
+                <button type="button" class="btn btn-primary btn-sm save-edit-task-btn" data-task-id="${safeTaskId}">Lưu thay đổi Task</button>
+              </div>
+            </div>
+          `
+          : "";
 
         html += `
           <div class="dhp-tl-card ${task.cat.cls}" style="margin:2px 0;padding:10px 12px;${task.done ? "opacity:0.72;" : ""}">
             <div class="dhp-card-top">
               <div style="flex:1;min-width:0;">
                 <div class="dhp-badges">
-                  <span class="dhp-badge ${task.cat.badgeCls}">Task • ${H.escapeHtml(task.cat.label)}</span>
+                  <button type="button" class="dhp-badge ${task.cat.badgeCls} dhp-cycle-category-btn" data-event-id="${safeTaskId}" data-current-category="${H.escapeHtml(
+                    task.cat.label
+                  )}" style="border:none;cursor:pointer;" title="Bấm để đổi nhãn phân loại">Task • ${H.escapeHtml(
+                    task.cat.label
+                  )} ↻</button>
                   ${fromPrevBadge}
                   ${remindBadge}
                 </div>
@@ -223,11 +289,17 @@ window.CalendarRenderer = (function () {
                   } />
                   <span class="dhp-card-title" style="${task.done ? "text-decoration:line-through;color:#64748b;" : ""}">${safeTaskTitle}</span>
                 </label>
-                ${task.notes ? `<div class="dhp-card-desc">${H.escapeHtml(task.notes)}</div>` : ""}
               </div>
               <div class="dhp-card-actions">
+                <button type="button" class="btn btn-outline btn-sm dhp-edit-task-btn" data-task-id="${safeTaskId}" style="padding:2px 9px;font-size:0.75rem;">Sửa</button>
                 <button type="button" class="btn btn-outline btn-sm dhp-delete-task-btn" data-task-id="${safeTaskId}" data-task-title="${safeTaskTitle}" style="padding:2px 9px;font-size:0.75rem;">Xóa</button>
               </div>
+            </div>
+            ${editTaskHtml}
+            ${!isTaskEditing && task.notes ? `<div class="dhp-card-desc">${H.escapeHtml(task.notes)}</div>` : ""}
+            <div class="dhp-subtasks">
+              ${subtasksHtml}
+              <button type="button" class="dhp-add-subtask" data-event-id="${safeTaskId}">+ Thêm việc con</button>
             </div>
           </div>
         `;
