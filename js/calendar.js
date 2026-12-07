@@ -1,22 +1,21 @@
 window.GoogleCalendarManager = (function () {
   const H = window.CalendarHelpers;
   const Api = window.CalendarApi;
+  const TasksApi = window.GoogleTasksApi;
   const Renderer = window.CalendarRenderer;
   const AiBridge = window.CalendarAiBridge;
 
   let selectedDateStr = H.getTodayStr();
   let hideBirthdays = true;
-  let sortCategoryFilter = "ALL"; // "ALL" | "SORT_BY_TAG" | tên nhãn cụ thể
+  let sortCategoryFilter = "ALL";
   let cachedEvents = [];
+  let cachedTasks = [];
   let editingEventId = null;
   let manualCreateDraft = null;
   let liveTickTimer = null;
-  let isCarryingOver = false;
-  let isDeduping = false;
 
   let checklistState = JSON.parse(localStorage.getItem("dhp_gcal_tasks") || "{}");
   let eventDoneState = JSON.parse(localStorage.getItem("dhp_gcal_done") || "{}");
-  let carryoverState = JSON.parse(localStorage.getItem("dhp_gcal_carryover") || "{}");
   let eventCategoryState = JSON.parse(localStorage.getItem("dhp_gcal_category") || "{}");
 
   function notify(msg) {
@@ -31,21 +30,12 @@ window.GoogleCalendarManager = (function () {
     try { localStorage.setItem("dhp_gcal_done", JSON.stringify(eventDoneState)); } catch {}
   }
 
-  function saveCarryoverState() {
-    try { localStorage.setItem("dhp_gcal_carryover", JSON.stringify(carryoverState)); } catch {}
-  }
-
   function saveCategoryState() {
     try { localStorage.setItem("dhp_gcal_category", JSON.stringify(eventCategoryState)); } catch {}
   }
 
   function normalizeTitle(raw = "") {
-    return String(raw || "")
-      .replace(/^✅\s*/g, "")
-      .replace(/\[Dồn từ[^\]]*\]/gi, "")
-      .replace(/\s+/g, " ")
-      .trim()
-      .toLowerCase();
+    return H.normalizeEventTitle ? H.normalizeEventTitle(raw) : String(raw || "").trim().toLowerCase();
   }
 
   function waitForCalendarContainer(maxWaitMs = 1500) {
@@ -220,17 +210,18 @@ window.GoogleCalendarManager = (function () {
     return `${String(h).padStart(2, "0")}:${String(Number(mStr) || 0).padStart(2, "0")}`;
   }
 
-  function openManualCreate(customStartTime = "") {
+  function openManualCreate(customStartTime = "", itemType = "event") {
     editingEventId = null;
+    const typeNorm = itemType === "task" ? "task" : "event";
     if (customStartTime) {
       const normStart = H.normalizeTime(customStartTime, "09:00");
-      manualCreateDraft = { date: selectedDateStr, startTime: normStart, endTime: addOneHour(normStart), category: "Công Việc" };
+      manualCreateDraft = { date: selectedDateStr, startTime: normStart, endTime: addOneHour(normStart), category: "Công Việc", itemType: typeNorm };
     } else if (selectedDateStr === H.getTodayStr()) {
       const nextHour = Math.min(22, new Date().getHours() + 1);
       const start = `${String(nextHour).padStart(2, "0")}:00`;
-      manualCreateDraft = { date: selectedDateStr, startTime: start, endTime: addOneHour(start), category: "Công Việc" };
+      manualCreateDraft = { date: selectedDateStr, startTime: start, endTime: addOneHour(start), category: "Công Việc", itemType: typeNorm };
     } else {
-      manualCreateDraft = { date: selectedDateStr, startTime: "09:00", endTime: "10:00", category: "Công Việc" };
+      manualCreateDraft = { date: selectedDateStr, startTime: "09:00", endTime: "10:00", category: "Công Việc", itemType: typeNorm };
     }
     refreshView().then(() => {
       const titleInput = document.querySelector(".manual-title-input");
@@ -339,6 +330,7 @@ window.GoogleCalendarManager = (function () {
       hideBirthdays,
       sortCategoryFilter,
       cachedEvents,
+      cachedTasks,
       editingEventId,
       manualCreateDraft,
       checklistState,
@@ -356,195 +348,13 @@ window.GoogleCalendarManager = (function () {
         loadEvents({ skipRefresh: true });
         return;
       }
-      if (selectedDateStr === realToday && cachedEvents.length > 0 && !editingEventId && !manualCreateDraft) {
+      if (selectedDateStr === realToday && (cachedEvents.length > 0 || cachedTasks.length > 0) && !editingEventId && !manualCreateDraft) {
         refreshView();
       }
     }, 60000);
   }
 
-  async function deduplicateCurrentDayEvents(dayEvents) {
-    if (isDeduping || !Array.isArray(dayEvents) || dayEvents.length < 2) return 0;
-    isDeduping = true;
-    let removed = 0;
-
-    try {
-      const groups = new Map();
-      for (const ev of dayEvents) {
-        if (!ev.start?.dateTime || ev.eventType === "birthday") continue;
-        const normKey = normalizeTitle(ev.summary || "");
-        if (!normKey) continue;
-        if (!groups.has(normKey)) groups.set(normKey, []);
-        groups.get(normKey).push(ev);
-      }
-
-      for (const [, list] of groups.entries()) {
-        if (list.length <= 1) continue;
-        list.sort((a, b) => {
-          const aDone = isEventCompleted(a) ? 0 : 1;
-          const bDone = isEventCompleted(b) ? 0 : 1;
-          if (aDone !== bDone) return aDone - bDone;
-          return new Date(a.start.dateTime) - new Date(b.start.dateTime);
-        });
-
-        const keeper = list[0];
-        const duplicates = list.slice(1);
-        for (const dup of duplicates) {
-          const res = await Api.removeEvent(dup.id);
-          if (res.ok) {
-            if (!eventCategoryState[keeper.id] && eventCategoryState[dup.id]) {
-              eventCategoryState[keeper.id] = eventCategoryState[dup.id];
-              saveCategoryState();
-            }
-            delete checklistState[dup.id];
-            delete eventDoneState[dup.id];
-            delete eventCategoryState[dup.id];
-            removed++;
-          }
-        }
-      }
-
-      if (removed > 0) {
-        saveChecklist();
-        saveDoneState();
-      }
-      return removed;
-    } finally {
-      isDeduping = false;
-    }
-  }
-
-  async function carryOverUnfinishedFromPrevDay(targetDateStr, currentDayEvents, { manualTrigger = false } = {}) {
-    if (isCarryingOver) return false;
-
-    const realToday = H.getTodayStr();
-    if (!manualTrigger && targetDateStr !== realToday) {
-      return false;
-    }
-
-    const prevDateStr = H.shiftDateStr(targetDateStr, -1);
-    if (!prevDateStr || prevDateStr >= targetDateStr) return false;
-
-    const prevRes = await Api.fetchEventsForDate(prevDateStr);
-    if (!prevRes.ok || !Array.isArray(prevRes.items) || prevRes.items.length === 0) {
-      if (manualTrigger) notify("Không có việc chưa hoàn thành từ ngày hôm trước.");
-      return false;
-    }
-
-    const existingNormalizedTitles = new Set(
-      (currentDayEvents || [])
-        .filter((cur) => cur.start?.dateTime && cur.eventType !== "birthday")
-        .map((cur) => normalizeTitle(cur.summary || ""))
-        .filter(Boolean)
-    );
-    const seenInThisRun = new Set();
-
-    const candidates = prevRes.items.filter((ev) => {
-      if (!ev.start?.dateTime || ev.eventType === "birthday") return false;
-      const evDone = isEventCompleted(ev);
-      if (evDone) return false;
-
-      const normTitle = normalizeTitle(ev.summary || "");
-      if (!normTitle) return false;
-
-      const keyById = `${prevDateStr}_${ev.id}_${targetDateStr}`;
-      const keyByTitle = `${prevDateStr}_title:${normTitle}_${targetDateStr}`;
-      if (!manualTrigger && (carryoverState[keyById] || carryoverState[keyByTitle])) return false;
-
-      if (existingNormalizedTitles.has(normTitle) || seenInThisRun.has(normTitle)) {
-        return false;
-      }
-
-      const pendingSubtasks = (checklistState[ev.id] || []).filter((t) => !t.done);
-      return !evDone || pendingSubtasks.length > 0;
-    });
-
-    if (candidates.length === 0) {
-      if (manualTrigger) notify("Tất cả công việc hôm trước đã hoàn thành hoặc đã được dồn.");
-      return false;
-    }
-
-    isCarryingOver = true;
-    let movedCount = 0;
-
-    try {
-      for (const ev of candidates) {
-        const cleanTitle = (ev.summary || "Lịch làm việc").replace(/^✅\s*/, "").trim();
-        const normTitle = normalizeTitle(cleanTitle);
-        if (!normTitle || existingNormalizedTitles.has(normTitle) || seenInThisRun.has(normTitle)) {
-          continue;
-        }
-        seenInThisRun.add(normTitle);
-
-        const keyById = `${prevDateStr}_${ev.id}_${targetDateStr}`;
-        const keyByTitle = `${prevDateStr}_title:${normTitle}_${targetDateStr}`;
-        const prevDmy = Renderer.formatIsoToDmy(prevDateStr);
-        const carryTag = `[Dồn từ ${prevDmy}]`;
-
-        const startDt = new Date(ev.start.dateTime);
-        const endDt = ev.end?.dateTime ? new Date(ev.end.dateTime) : new Date(startDt.getTime() + 3600000);
-        const startTime = Renderer.toInputTime(startDt);
-        const endTime = Renderer.toInputTime(endDt);
-
-        const pendingSubtasks = (checklistState[ev.id] || []).filter((t) => !t.done);
-        const completedSubtasks = (checklistState[ev.id] || []).filter((t) => t.done);
-
-        let createdId = carryoverState[keyById]?.newEventId || carryoverState[keyByTitle]?.newEventId || "";
-        if (!createdId) {
-          const descParts = [];
-          if (ev.description && !ev.description.includes("[Dồn từ ")) {
-            descParts.push(ev.description);
-          }
-          descParts.push(carryTag);
-
-          const inserted = await Api.insertEvent({
-            summary: cleanTitle,
-            description: descParts.join("\n"),
-            start: { dateTime: `${targetDateStr}T${startTime}:00+07:00`, timeZone: "Asia/Ho_Chi_Minh" },
-            end: { dateTime: `${targetDateStr}T${endTime}:00+07:00`, timeZone: "Asia/Ho_Chi_Minh" }
-          });
-          if (inserted.ok && inserted.data?.id) {
-            createdId = inserted.data.id;
-            existingNormalizedTitles.add(normTitle);
-          }
-        }
-
-        if (createdId && eventCategoryState[ev.id]) {
-          eventCategoryState[createdId] = eventCategoryState[ev.id];
-          saveCategoryState();
-        }
-
-        if (pendingSubtasks.length > 0 && createdId) {
-          const existingNewTasks = checklistState[createdId] || [];
-          const mergedTasks = [
-            ...existingNewTasks,
-            ...pendingSubtasks.map((t) => ({ text: t.text, done: false }))
-          ];
-          checklistState[createdId] = mergedTasks;
-          checklistState[ev.id] = completedSubtasks;
-          saveChecklist();
-        }
-
-        const record = {
-          movedAt: new Date().toISOString(),
-          newEventId: createdId || null
-        };
-        carryoverState[keyById] = record;
-        carryoverState[keyByTitle] = record;
-        saveCarryoverState();
-        movedCount++;
-      }
-
-      if (movedCount > 0) {
-        notify(`↪ Đã tự động chuyển ${movedCount} công việc chưa xong từ ngày ${Renderer.formatIsoToDmy(prevDateStr)} sang hôm nay!`);
-        return true;
-      }
-      return false;
-    } finally {
-      isCarryingOver = false;
-    }
-  }
-
-  async function loadEvents({ skipRefresh = false, manualCarryOver = false, manualDedup = false } = {}) {
+  async function loadEvents({ skipRefresh = false, manualCarryOver = false } = {}) {
     const container = (await waitForCalendarContainer(1500)) || document.getElementById("calendarEventsContainer");
     if (!container) return;
 
@@ -560,48 +370,114 @@ window.GoogleCalendarManager = (function () {
     const authNow = Api.getAuthState();
     if (!authNow.accessToken) {
       if (authNow.isLoggedIn) {
-        container.innerHTML = `<div class="calendar-empty-state">Đang khôi phục phiên Google Calendar...</div>`;
+        container.innerHTML = `<div class="calendar-empty-state">Đang khôi phục phiên Google Calendar & Tasks...</div>`;
+      } else if (manualCarryOver) {
+        notify("Vui lòng đăng nhập Google trước khi kiểm tra Task.");
       }
       return;
     }
 
-    container.innerHTML = `<div class="calendar-empty-state">Đang tải lịch trình ngày ${H.escapeHtml(
+    container.innerHTML = `<div class="calendar-empty-state">Đang tải lịch & Task ngày ${H.escapeHtml(
       H.formatDisplayDate(selectedDateStr)
     )}...</div>`;
 
     try {
-      const res = await Api.fetchEventsForDate(selectedDateStr);
-      if (!res.ok && res.status === 401) {
+      const [evRes, taskRes] = await Promise.all([
+        Api.fetchEventsForDate(selectedDateStr),
+        TasksApi?.fetchTasksForDate ? TasksApi.fetchTasksForDate(selectedDateStr) : Promise.resolve({ ok: true, items: [] })
+      ]);
+
+      if (!evRes.ok && evRes.status === 401) {
         await logout();
         notify("Phiên đăng nhập Google đã hết hạn, vui lòng đăng nhập lại.");
         return;
       }
-      cachedEvents = res.items || [];
 
-      if (manualDedup) {
-        const removed = await deduplicateCurrentDayEvents(cachedEvents);
-        if (removed > 0) {
-          notify(`🧹 Đã gộp và xóa ${removed} đầu việc bị trùng trong ngày.`);
-          const refreshed = await Api.fetchEventsForDate(selectedDateStr);
-          if (refreshed.ok) cachedEvents = refreshed.items || [];
-        } else {
-          notify("Không có đầu việc nào bị trùng trong ngày.");
-        }
-      }
+      cachedEvents = evRes.items || [];
+      cachedTasks = taskRes.ok ? taskRes.items || [] : [];
 
-      const carried = await carryOverUnfinishedFromPrevDay(selectedDateStr, cachedEvents, {
-        manualTrigger: manualCarryOver
-      });
-      if (carried) {
-        const refreshed = await Api.fetchEventsForDate(selectedDateStr);
-        if (refreshed.ok) cachedEvents = refreshed.items || [];
+      if (!taskRes.ok && taskRes.status === 403 && manualCarryOver) {
+        notify("Hãy đăng xuất và đăng nhập lại Google để cấp quyền Google Tasks.");
+      } else if (manualCarryOver) {
+        const pending = cachedTasks.filter((t) => t.status !== "completed").length;
+        notify(
+          pending > 0
+            ? `⏰ Đang có ${pending} Task chưa hoàn thành được giữ hiển thị để tránh bị trôi.`
+            : "Không có Task nào chưa hoàn thành cần nhắc."
+        );
       }
 
       await refreshView();
       startLiveClock();
     } catch {
-      container.innerHTML = `<div class="calendar-empty-state">Không thể tải sự kiện lúc này. Bạn thử bấm Làm mới lịch nhé.</div>`;
+      container.innerHTML = `<div class="calendar-empty-state">Không thể tải dữ liệu lúc này. Bạn thử bấm Làm mới lịch nhé.</div>`;
     }
+  }
+
+  async function createTaskItem({ title, date, notes = "", category = "Công Việc" }) {
+    if (!TasksApi?.createTask) {
+      notify("Chưa tải module Google Tasks.");
+      return false;
+    }
+    const startDate = date || selectedDateStr || H.getTodayStr();
+    const cleanTitle = String(title || "Công việc cần xử lý").replace(/^✅\s*/, "").trim();
+    const normNew = normalizeTitle(cleanTitle);
+
+    const alreadyTask = cachedTasks.some(
+      (t) => t.status !== "completed" && normalizeTitle(t.title || "") === normNew
+    );
+    if (alreadyTask) {
+      manualCreateDraft = null;
+      selectedDateStr = startDate;
+      await loadEvents({ skipRefresh: true });
+      return true;
+    }
+
+    const res = await TasksApi.createTask({ title: cleanTitle, date: startDate, notes });
+    if (!res.ok) {
+      notify(
+        res.error?.toLowerCase().includes("insufficient") || res.error?.toLowerCase().includes("scope")
+          ? "Thiếu quyền Google Tasks — hãy đăng xuất rồi đăng nhập lại Google."
+          : `Lỗi Google Tasks: ${res.error}`
+      );
+      return false;
+    }
+
+    if (res.data?.id && category) {
+      eventCategoryState[res.data.id] = category;
+      saveCategoryState();
+    }
+
+    manualCreateDraft = null;
+    selectedDateStr = startDate;
+    notify("Đã thêm vào Google Tasks!");
+    await loadEvents({ skipRefresh: true });
+    return true;
+  }
+
+  async function toggleTaskDone(taskId, completed) {
+    if (!TasksApi?.toggleTaskCompleted) return;
+    const updated = await TasksApi.toggleTaskCompleted(taskId, completed);
+    if (updated) {
+      notify(completed ? "✓ Đã tick hoàn thành trên Google Tasks." : "Đã mở lại Task trên Google Tasks.");
+      await loadEvents({ skipRefresh: true });
+    } else {
+      notify("Không thể cập nhật trạng thái Task.");
+    }
+  }
+
+  async function deleteTaskSilent(taskId, title = "") {
+    if (!taskId || !TasksApi?.deleteTask) return false;
+    const ok = await TasksApi.deleteTask(taskId);
+    if (ok) {
+      delete eventCategoryState[taskId];
+      saveCategoryState();
+      notify(`Đã xóa Task "${title || ""}" khỏi Google Tasks.`);
+      await loadEvents({ skipRefresh: true });
+      return true;
+    }
+    notify("Không thể xóa Task lúc này.");
+    return false;
   }
 
   async function createEvent(scheduleOrTitle, dateArg, startTimeArg, endTimeArg, descArg) {
@@ -614,9 +490,32 @@ window.GoogleCalendarManager = (function () {
     const endDate = schedule.endDate || startDate;
     const startTime = H.normalizeTime(schedule.startTime, "09:00");
     const endTime = H.normalizeTime(schedule.endTime, "10:00");
+    const cleanTitle = (schedule.title || "Lịch làm việc").replace(/^✅\s*/, "").trim();
+    const normNew = normalizeTitle(cleanTitle);
+
+    let dayCheckEvents = startDate === selectedDateStr ? cachedEvents : [];
+    if (startDate !== selectedDateStr) {
+      const checkRes = await Api.fetchEventsForDate(startDate);
+      if (checkRes.ok) dayCheckEvents = checkRes.items || [];
+    }
+
+    const alreadySame = dayCheckEvents.some((ev) => {
+      if (ev.eventType === "birthday") return false;
+      if (normalizeTitle(ev.summary || "") !== normNew) return false;
+      if (!ev.start?.dateTime) return true;
+      const evStart = Renderer.toInputTime(new Date(ev.start.dateTime));
+      return evStart === startTime;
+    });
+
+    if (alreadySame) {
+      manualCreateDraft = null;
+      selectedDateStr = startDate;
+      await loadEvents({ skipRefresh: true });
+      return true;
+    }
 
     const res = await Api.insertEvent({
-      summary: schedule.title || "Lịch làm việc",
+      summary: cleanTitle,
       description: schedule.description || "",
       start: { dateTime: `${startDate}T${startTime}:00+07:00`, timeZone: "Asia/Ho_Chi_Minh" },
       end: { dateTime: `${endDate}T${endTime}:00+07:00`, timeZone: "Asia/Ho_Chi_Minh" }
@@ -719,11 +618,12 @@ window.GoogleCalendarManager = (function () {
   async function logout() {
     if (liveTickTimer) clearInterval(liveTickTimer);
     cachedEvents = [];
+    cachedTasks = [];
     editingEventId = null;
     manualCreateDraft = null;
     await Api.logout();
     syncUI();
-    notify("Đã đăng xuất Google Calendar.");
+    notify("Đã đăng xuất Google.");
   }
 
   function login() {
@@ -773,7 +673,6 @@ window.GoogleCalendarManager = (function () {
     }
     if (e.target.closest("#refreshCalendarBtn")) { e.preventDefault(); loadEvents(); return; }
     if (e.target.closest("#calCarryOverBtn")) { e.preventDefault(); loadEvents({ manualCarryOver: true }); return; }
-    if (e.target.closest("#calDedupBtn")) { e.preventDefault(); loadEvents({ manualDedup: true }); return; }
 
     if (e.target.closest("#calPrevDayBtn")) { editingEventId = null; manualCreateDraft = null; selectedDateStr = H.shiftDateStr(selectedDateStr, -1); loadEvents(); return; }
     if (e.target.closest("#calNextDayBtn")) { editingEventId = null; manualCreateDraft = null; selectedDateStr = H.shiftDateStr(selectedDateStr, 1); loadEvents(); return; }
@@ -781,12 +680,28 @@ window.GoogleCalendarManager = (function () {
 
     if (e.target.closest("#calOpenManualCreateBtn")) {
       e.preventDefault();
-      if (manualCreateDraft) { manualCreateDraft = null; refreshView(); }
-      else openManualCreate();
+      if (manualCreateDraft && manualCreateDraft.itemType === "event") { manualCreateDraft = null; refreshView(); }
+      else openManualCreate("", "event");
       return;
     }
-    if (e.target.closest(".dhp-manual-empty-btn")) { e.preventDefault(); openManualCreate(); return; }
+    if (e.target.closest("#calOpenManualTaskBtn, #calOpenManualTaskEmptyBtn")) {
+      e.preventDefault();
+      if (manualCreateDraft && manualCreateDraft.itemType === "task") { manualCreateDraft = null; refreshView(); }
+      else openManualCreate("", "task");
+      return;
+    }
+    if (e.target.closest(".dhp-manual-empty-btn")) { e.preventDefault(); openManualCreate("", "event"); return; }
     if (e.target.closest(".cancel-manual-create-btn")) { e.preventDefault(); manualCreateDraft = null; refreshView(); return; }
+
+    const delTaskBtn = e.target.closest(".dhp-delete-task-btn");
+    if (delTaskBtn) {
+      e.preventDefault();
+      const tTitle = delTaskBtn.dataset.taskTitle || "Task này";
+      if (window.confirm(`Xóa Task "${tTitle}" khỏi Google Tasks?`)) {
+        deleteTaskSilent(delTaskBtn.dataset.taskId, tTitle);
+      }
+      return;
+    }
 
     const saveManualBtn = e.target.closest(".save-manual-create-btn");
     if (saveManualBtn) {
@@ -794,16 +709,32 @@ window.GoogleCalendarManager = (function () {
       const box = saveManualBtn.closest("#manualCreateBox");
       const titleVal = box?.querySelector(".manual-title-input")?.value.trim();
       if (!titleVal) { notify("Vui lòng nhập tên công việc / sự kiện."); box?.querySelector(".manual-title-input")?.focus(); return; }
+      const itemType = box?.querySelector(".manual-type-select")?.value || "event";
+      const targetDate = box.querySelector(".manual-date-input")?.value || selectedDateStr;
+      const descVal = box.querySelector(".manual-desc-input")?.value.trim() || "";
+      const catVal = box.querySelector(".manual-category-select")?.value || "Công Việc";
+
       saveManualBtn.disabled = true;
       saveManualBtn.textContent = "Đang lưu...";
-      createEvent({
-        title: titleVal,
-        date: box.querySelector(".manual-date-input")?.value || selectedDateStr,
-        startTime: box.querySelector(".manual-start-input")?.value || "09:00",
-        endTime: box.querySelector(".manual-end-input")?.value || "10:00",
-        description: box.querySelector(".manual-desc-input")?.value.trim() || "",
-        category: box.querySelector(".manual-category-select")?.value || "Công Việc"
-      }).then((ok) => { if (!ok) { saveManualBtn.disabled = false; saveManualBtn.textContent = "Lưu vào Google Calendar"; } });
+
+      const promise =
+        itemType === "task"
+          ? createTaskItem({ title: titleVal, date: targetDate, notes: descVal, category: catVal })
+          : createEvent({
+              title: titleVal,
+              date: targetDate,
+              startTime: box.querySelector(".manual-start-input")?.value || "09:00",
+              endTime: box.querySelector(".manual-end-input")?.value || "10:00",
+              description: descVal,
+              category: catVal
+            });
+
+      promise.then((ok) => {
+        if (!ok) {
+          saveManualBtn.disabled = false;
+          saveManualBtn.textContent = itemType === "task" ? "Lưu vào Google Tasks" : "Lưu vào Google Calendar";
+        }
+      });
       return;
     }
 
@@ -855,7 +786,7 @@ window.GoogleCalendarManager = (function () {
         const chatInput = document.querySelector("#chatInput, #aiChatInput, .chat-input");
         if (chatInput) { chatInput.value = `Đặt lịch ${Renderer.formatIsoToDmy(selectedDateStr)} lúc 09:00: `; chatInput.focus(); chatInput.scrollIntoView({ behavior: "smooth", block: "center" }); }
       } else {
-        openManualCreate(quickAddBtn.dataset.quickTime || "09:00");
+        openManualCreate(quickAddBtn.dataset.quickTime || "09:00", "event");
       }
       return;
     }
@@ -906,6 +837,15 @@ window.GoogleCalendarManager = (function () {
   });
 
   document.addEventListener("change", (e) => {
+    if (e.target.classList.contains("manual-type-select")) {
+      const box = e.target.closest("#manualCreateBox");
+      const isTask = e.target.value === "task";
+      const timeRow = box?.querySelector(".manual-time-row");
+      const saveBtn = box?.querySelector(".save-manual-create-btn");
+      if (timeRow) timeRow.style.display = isTask ? "none" : "";
+      if (saveBtn) saveBtn.textContent = isTask ? "Lưu vào Google Tasks" : "Lưu vào Google Calendar";
+      return;
+    }
     if (e.target.id === "calSortCategorySelect") {
       sortCategoryFilter = e.target.value || "ALL";
       refreshView();
@@ -913,6 +853,7 @@ window.GoogleCalendarManager = (function () {
     }
     if (e.target.id === "calDatePickerInput" && e.target.value) { editingEventId = null; manualCreateDraft = null; selectedDateStr = e.target.value; loadEvents(); return; }
     if (e.target.id === "calHideBirthdayToggle") { hideBirthdays = Boolean(e.target.checked); refreshView(); return; }
+    if (e.target.classList.contains("dhp-gcal-task-done-cb")) { toggleTaskDone(e.target.dataset.taskId, Boolean(e.target.checked)); return; }
     if (e.target.classList.contains("dhp-event-done-cb")) { toggleEventDone(e.target.dataset.eventId, Boolean(e.target.checked)); return; }
     if (e.target.classList.contains("dhp-task-checkbox")) {
       const evId = e.target.dataset.eventId;
@@ -968,9 +909,12 @@ window.GoogleCalendarManager = (function () {
     openAccountModal,
     loadEvents,
     createEvent,
+    createTaskItem,
     updateEvent,
     toggleEventDone,
+    toggleTaskDone,
     deleteEvent,
+    deleteTaskSilent,
     executeAiAction: (schedule) =>
       AiBridge.executeAiAction(schedule, {
         createEvent,
@@ -981,6 +925,8 @@ window.GoogleCalendarManager = (function () {
         notify,
         getSelectedDate: () => selectedDateStr,
         getCachedEvents: () => cachedEvents,
+        getCachedTasks: () => cachedTasks,
+        taskActions: { createTaskItem, toggleTaskDone, deleteTaskSilent },
         selectAndLoadDate: async (d) => { selectedDateStr = d; await loadEvents(); }
       }),
     bindSectionEvents
