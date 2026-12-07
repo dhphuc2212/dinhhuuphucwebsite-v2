@@ -1,7 +1,7 @@
 window.CalendarApi = (function () {
   const GOOGLE_CLIENT_ID = "645926964017-6hqgk9jf1umh6qu1tc6vu0ec5c233pta.apps.googleusercontent.com";
   const SCOPES =
-    "https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/userinfo.profile";
+    "https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/tasks https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/userinfo.profile";
 
   let sessionId = localStorage.getItem("dhp_gcal_sid") || "";
   let accessToken = "";
@@ -164,7 +164,7 @@ window.CalendarApi = (function () {
     }
   }
 
-  async function gcalFetch(url, options = {}) {
+  async function googleApiFetch(url, options = {}) {
     if (!accessToken) await refreshSession();
     if (!accessToken) return { status: 401, ok: false, json: async () => ({}) };
 
@@ -193,14 +193,14 @@ window.CalendarApi = (function () {
     url.searchParams.set("singleEvents", "true");
     url.searchParams.set("orderBy", "startTime");
 
-    const res = await gcalFetch(url.toString());
+    const res = await googleApiFetch(url.toString());
     if (!res.ok) return { ok: false, status: res.status, items: [] };
     const data = await res.json();
     return { ok: true, items: data.items || [] };
   }
 
   async function insertEvent(payload) {
-    const res = await gcalFetch("https://www.googleapis.com/calendar/v3/calendars/primary/events", {
+    const res = await googleApiFetch("https://www.googleapis.com/calendar/v3/calendars/primary/events", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload)
@@ -214,7 +214,7 @@ window.CalendarApi = (function () {
 
   async function patchEvent(eventId, payload) {
     const endpoint = `https://www.googleapis.com/calendar/v3/calendars/primary/events/${encodeURIComponent(eventId)}`;
-    const res = await gcalFetch(endpoint, {
+    const res = await googleApiFetch(endpoint, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload)
@@ -225,7 +225,7 @@ window.CalendarApi = (function () {
 
   async function removeEvent(eventId) {
     const endpoint = `https://www.googleapis.com/calendar/v3/calendars/primary/events/${encodeURIComponent(eventId)}`;
-    const res = await gcalFetch(endpoint, { method: "DELETE" });
+    const res = await googleApiFetch(endpoint, { method: "DELETE" });
     if (res.status === 204 || res.ok) return { ok: true };
     const err = await res.json().catch(() => ({}));
     return { ok: false, status: res.status, error: err?.error?.message || "" };
@@ -240,6 +240,7 @@ window.CalendarApi = (function () {
     login,
     logout,
     handleRedirectParams,
+    googleApiFetch,
     fetchEventsForDate,
     insertEvent,
     patchEvent,
