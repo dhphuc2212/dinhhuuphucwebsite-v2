@@ -4,6 +4,7 @@ import { SESSION_COOKIE_NAME, extractSessionId, resolveUserSession } from "../sh
 const GOOGLE_CLIENT_ID = "645926964017-6hqgk9jf1umh6qu1tc6vu0ec5c233pta.apps.googleusercontent.com";
 const CALENDAR_SCOPES = [
   "https://www.googleapis.com/auth/calendar.events",
+  "https://www.googleapis.com/auth/tasks",
   "https://www.googleapis.com/auth/userinfo.email",
   "https://www.googleapis.com/auth/userinfo.profile"
 ].join(" ");
@@ -211,7 +212,6 @@ export async function handleAuthRoutes(pathname, request, env, url) {
       needSaveSession = true;
     }
 
-    // Tự động bổ sung name & picture từ Google nếu phiên đăng nhập cũ chưa lưu
     if ((!sess.name || !sess.picture) && sess.accessToken) {
       const info = await fetchGoogleUserInfo(sess.accessToken);
       if (info) {
