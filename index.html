@@ -13,11 +13,18 @@
   <script>
     (function () {
       try {
-        var saved = localStorage.getItem("dhp_theme_mode") || "night";
-        if (saved !== "day" && saved !== "night") saved = "night";
-        document.documentElement.setAttribute("data-theme", saved);
+        var source = localStorage.getItem("dhp_theme_source") || "auto";
+        var saved = localStorage.getItem("dhp_theme_mode");
+        var hour = new Date().getHours();
+        var autoTheme = (hour >= 6 && hour < 18) ? "day" : "night";
+        var theme = (source === "manual" && (saved === "day" || saved === "night")) ? saved : autoTheme;
+        document.documentElement.setAttribute("data-theme", theme);
+        document.documentElement.classList.toggle("dhp-theme-is-night", theme !== "day");
+        document.documentElement.classList.toggle("dhp-theme-is-day", theme === "day");
       } catch (e) {
-        document.documentElement.setAttribute("data-theme", "night");
+        var h = new Date().getHours();
+        var fallback = (h >= 6 && h < 18) ? "day" : "night";
+        document.documentElement.setAttribute("data-theme", fallback);
       }
     })();
   </script>
