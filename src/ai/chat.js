@@ -9,6 +9,67 @@ const MODELS = [
   "@cf/google/gemma-3-12b-it"
 ];
 
+function isTaskByKeyword(text = "") {
+  return /báo cáo|file|làm|xử lý|gửi|kiểm tra|check|xuất|nhập|chuẩn bị|duyệt|chốt|sku|barcode|lấy hàng|bao bì/i.test(
+    String(text || "")
+  );
+}
+
+function normalizeSchedules(rawList = [], userMessage = "", todayIso = "") {
+  if (!Array.isArray(rawList) || rawList.length === 0) return [];
+  const msgLower = String(userMessage || "").toLowerCase();
+
+  // Nếu tin nhắn ngắn (1 dòng, không liệt kê dấu phẩy/gạch đầu dòng/số thứ tự)
+  // thì chỉ giữ những item thực sự khớp từ khóa với tin nhắn hiện tại để tránh lôi việc cũ
+  const isSingleShortCommand =
+    !userMessage.includes("\n") &&
+    !userMessage.includes(",") &&
+    !/^[\s]*[-*•\d]+[.)]/.test(userMessage) &&
+    userMessage.trim().length <= 80;
+
+  let filtered = rawList.filter((it) => it && typeof it === "object" && (it.title || it.targetTitle));
+
+  if (isSingleShortCommand && filtered.length > 1) {
+    const words = msgLower
+      .replace(/[^\p{L}\p{N}\s:]/gu, " ")
+      .split(/\s+/)
+      .filter((w) => w.length >= 2 && !["tạo", "thêm", "lịch", "task", "cho", "của", "và", "vào", "hôm", "nay"].includes(w));
+
+    const matchedOnly = filtered.filter((it) => {
+      const hay = `${it.title || ""} ${it.targetTitle || ""}`.toLowerCase();
+      return words.some((w) => hay.includes(w));
+    });
+    if (matchedOnly.length > 0) {
+      filtered = matchedOnly.slice(0, 1);
+    } else {
+      filtered = filtered.slice(-1);
+    }
+  }
+
+  return filtered.map((it) => {
+    const titleClean = String(it.title || it.targetTitle || userMessage).trim();
+    const inferredTarget =
+      String(it.target || "").toLowerCase() === "task" ||
+      String(it.target || "").toLowerCase() === "event"
+        ? String(it.target).toLowerCase()
+        : isTaskByKeyword(titleClean)
+        ? "task"
+        : "event";
+
+    return {
+      ...it,
+      target: inferredTarget,
+      action: (it.action || "create").toLowerCase(),
+      title: titleClean,
+      date: it.date || todayIso,
+      endDate: it.endDate || it.date || todayIso,
+      description: it.description && String(it.description).trim().toLowerCase() !== titleClean.toLowerCase()
+        ? String(it.description).trim()
+        : ""
+    };
+  });
+}
+
 export async function handleChatRoutes(pathname, request, env) {
   if (pathname === "/api/models") {
     return jsonRes({
@@ -44,14 +105,14 @@ export async function handleChatRoutes(pathname, request, env) {
       : [];
 
     const systemPrompt = buildSystemPrompt(todayIso, todayDmy, timezone, relevantMemories);
-    const history = Array.isArray(body.history) ? body.history.slice(-8) : [];
+    const history = Array.isArray(body.history) ? body.history.slice(-4) : [];
     const conversationMsgs = [{ role: "system", content: systemPrompt }];
 
     for (const h of history) {
       if (h && typeof h.text === "string" && h.text.trim()) {
         conversationMsgs.push({
           role: h.role === "user" ? "user" : "assistant",
-          content: h.text.slice(0, 1500)
+          content: h.text.slice(0, 800)
         });
       }
     }
@@ -62,7 +123,7 @@ export async function handleChatRoutes(pathname, request, env) {
       try {
         const result = await env.AI.run(modelName, {
           messages: conversationMsgs,
-          temperature: 0.25,
+          temperature: 0.2,
           max_tokens: 1800
         });
 
@@ -83,10 +144,18 @@ export async function handleChatRoutes(pathname, request, env) {
           }
         }
 
-        const schedulesList = Array.isArray(parsed.schedules) ? parsed.schedules : [];
+        const rawSchedules =
+          Array.isArray(parsed.schedules) && parsed.schedules.length > 0
+            ? parsed.schedules
+            : parsed.schedule
+            ? [parsed.schedule]
+            : [];
+
+        const schedulesList = normalizeSchedules(rawSchedules, message, todayIso);
+
         return jsonRes({
           reply: replyStr,
-          schedule: schedulesList[0] || parsed.schedule || null,
+          schedule: schedulesList[0] || null,
           schedules: schedulesList,
           savedMemory,
           usedMemoriesCount: relevantMemories.length,
