@@ -1,6 +1,6 @@
 window.GoogleTasksApi = (function () {
   const Api = window.CalendarApi;
-  const BASE = "https://tasks.googleapis.com/tasks/v1/lists/@default/tasks";
+  const BASE = "[https://tasks.googleapis.com/tasks/v1/lists/@default/tasks](https://tasks.googleapis.com/tasks/v1/lists/@default/tasks)";
 
   function toDueRfc3339(dateStr) {
     const clean = /^\d{4}-\d{2}-\d{2}$/.test(String(dateStr || ""))
