@@ -342,24 +342,26 @@
     if (scheduleList.length > 0) {
       const itemsPreviewHtml = scheduleList
         .map((sc) => {
-          const displayTitle = sc.title || sc.targetTitle || "Lịch làm việc";
+          const isTask = String(sc.target || "").toLowerCase() === "task";
+          const tagLabel = isTask ? "☑️ Task" : "📅 Event";
+          const displayTitle = sc.title || sc.targetTitle || "Mục công việc";
           const displayDate = fmtDmy(sc.date || sc.targetDate || "");
           const timeRange =
-            sc.startTime && sc.endTime ? ` • ⏰ ${sc.startTime} - ${sc.endTime}` : "";
-          return `<div class="draft-details" style="margin-top:3px;">• <strong>${esc(displayTitle)}</strong>${displayDate ? ` (${esc(displayDate)}${esc(timeRange)})` : ""}</div>`;
+            !isTask && sc.startTime && sc.endTime ? ` • ⏰ ${sc.startTime} - ${sc.endTime}` : "";
+          return `<div class="draft-details" style="margin-top:3px;">• <strong>[${esc(tagLabel)}] ${esc(displayTitle)}</strong>${displayDate ? ` (${esc(displayDate)}${esc(timeRange)})` : ""}</div>`;
         })
         .join("");
 
       html += `
         <div class="schedule-draft">
           <div style="flex:1;min-width:0;">
-            <strong>📅 ${scheduleList.length > 1 ? `Đã tách ${scheduleList.length} đầu việc riêng lẻ:` : "Lịch làm việc:"}</strong>
+            <strong>📌 ${scheduleList.length > 1 ? `Đã tách ${scheduleList.length} mục:` : "Đã nhận diện mục:"}</strong>
             ${itemsPreviewHtml}
           </div>
           <div class="draft-actions">
             <button type="button" class="btn btn-primary btn-sm save-gcal-btn" ${
               autoSyncCalendar ? "disabled" : ""
-            }>${autoSyncCalendar ? `Đang đồng bộ ${scheduleList.length} việc...` : "+ Đồng bộ lại"}</button>
+            }>${autoSyncCalendar ? `Đang đồng bộ ${scheduleList.length} mục...` : "+ Đồng bộ lại"}</button>
           </div>
         </div>
       `;
@@ -375,7 +377,7 @@
         const result = await syncMultipleSchedules(scheduleList);
         if (saveBtn) {
           saveBtn.textContent = result.ok
-            ? `✓ Đã lưu ${result.okCount}/${result.total} việc`
+            ? `✓ Đã lưu ${result.okCount}/${result.total} mục`
             : `Đã lưu ${result.okCount}/${result.total} (Thử lại)`;
           saveBtn.disabled = result.ok;
         }
@@ -386,7 +388,7 @@
           saveBtn.textContent = "Đang xử lý...";
           const retry = await syncMultipleSchedules(scheduleList);
           saveBtn.textContent = retry.ok
-            ? `✓ Đã lưu ${retry.okCount}/${retry.total} việc`
+            ? `✓ Đã lưu ${retry.okCount}/${retry.total} mục`
             : `Đã lưu ${retry.okCount}/${retry.total} (Thử lại)`;
           saveBtn.disabled = retry.ok;
         });
@@ -418,7 +420,7 @@
       sendBtn.textContent = "Đang...";
     }
 
-    const recentHistory = History ? History.getActiveThread().messages.slice(-8) : [];
+    const recentHistory = History ? History.getActiveThread().messages.slice(-4) : [];
     if (History) {
       History.appendMessageToActive("user", message, null);
       ensureHistoryToolbar();
