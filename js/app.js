@@ -1,5 +1,6 @@
 (function () {
   const THEME_STORAGE_KEY = "dhp_theme_mode";
+  const THEME_SOURCE_KEY = "dhp_theme_source"; // "auto" | "manual"
   const VALID_THEMES = ["night", "day"];
   const THEME_ICONS = { night: "🌙", day: "☀️" };
 
@@ -13,12 +14,21 @@
     en: { flagSrc: FLAG_EN_SRC, code: "EN" }
   };
 
+  function getThemeByLocalClock() {
+    const hour = new Date().getHours();
+    return hour >= 6 && hour < 18 ? "day" : "night";
+  }
+
   function getSavedTheme() {
     try {
-      const val = localStorage.getItem(THEME_STORAGE_KEY) || "night";
-      return VALID_THEMES.includes(val) ? val : "night";
+      const source = localStorage.getItem(THEME_SOURCE_KEY) || "auto";
+      const val = localStorage.getItem(THEME_STORAGE_KEY);
+      if (source === "manual" && val && VALID_THEMES.includes(val)) {
+        return val;
+      }
+      return getThemeByLocalClock();
     } catch {
-      return "night";
+      return getThemeByLocalClock();
     }
   }
 
@@ -122,8 +132,8 @@
     syncThemeControls(getSavedTheme());
   }
 
-  function applyTheme(mode, showNotice = true) {
-    const theme = VALID_THEMES.includes(mode) ? mode : "night";
+  function applyTheme(mode, showNotice = true, source = "manual") {
+    const theme = VALID_THEMES.includes(mode) ? mode : getThemeByLocalClock();
     const isNight = theme !== "day";
     document.documentElement.setAttribute("data-theme", theme);
     document.documentElement.classList.toggle("dhp-theme-is-night", isNight);
@@ -142,12 +152,28 @@
 
     try {
       localStorage.setItem(THEME_STORAGE_KEY, theme);
+      localStorage.setItem(THEME_SOURCE_KEY, source === "manual" ? "manual" : "auto");
     } catch {}
     syncThemeControls(theme);
     closeThemeMenu();
     if (showNotice && typeof window.showToast === "function") {
-      window.showToast(`Giao diện: ${THEME_ICONS[theme]} ${theme === "day" ? "Day" : "Night"}`);
+      const modeSuffix = source === "auto" ? " (Tự động theo giờ)" : "";
+      window.showToast(`Giao diện: ${THEME_ICONS[theme]} ${theme === "day" ? "Day" : "Night"}${modeSuffix}`);
     }
+  }
+
+  function startAutoClockThemeSync() {
+    setInterval(() => {
+      try {
+        const source = localStorage.getItem(THEME_SOURCE_KEY) || "auto";
+        if (source !== "auto") return;
+      } catch {}
+      const desired = getThemeByLocalClock();
+      const current = document.documentElement.getAttribute("data-theme");
+      if (current !== desired) {
+        applyTheme(desired, true, "auto");
+      }
+    }, 60000);
   }
 
   const mountEl = document.getElementById("sectionMount");
@@ -448,7 +474,7 @@
     const themeOpt = e.target.closest("[data-theme-value]");
     if (themeOpt) {
       e.preventDefault();
-      applyTheme(themeOpt.dataset.themeValue, true);
+      applyTheme(themeOpt.dataset.themeValue, true, "manual");
       return;
     }
 
@@ -490,7 +516,8 @@
 
   const initialTheme = getSavedTheme();
   ensureGlobalSkyBackdrop(initialTheme);
-  applyTheme(initialTheme, false);
+  applyTheme(initialTheme, false, "auto");
+  startAutoClockThemeSync();
   syncLangControls(window.DhpI18n?.getLang?.() || "vi");
   initMobileMenu();
   const initialHash = location.hash.replace("#", "").trim();
