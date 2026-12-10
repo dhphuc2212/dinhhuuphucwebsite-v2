@@ -124,7 +124,7 @@ window.CalendarHelpers = (function () {
     try {
       if (!weatherCache || Date.now() - weatherCache.fetchedAt > 30 * 60 * 1000) {
         const res = await fetch(
-          "[https://api.open-meteo.com/v1/forecast?latitude=10.8231&longitude=106.6297&hourly=temperature_2m,precipitation_probability,weathercode&timezone=Asia%2FHo_Chi_Minh&forecast_days=7](https://api.open-meteo.com/v1/forecast?latitude=10.8231&longitude=106.6297&hourly=temperature_2m,precipitation_probability,weathercode&timezone=Asia%2FHo_Chi_Minh&forecast_days=7)"
+          "https://api.open-meteo.com/v1/forecast?latitude=10.8231&longitude=106.6297&hourly=temperature_2m,precipitation_probability,weathercode&timezone=Asia%2FHo_Chi_Minh&forecast_days=7"
         );
         if (res.ok) {
           weatherCache = { fetchedAt: Date.now(), data: await res.json() };
