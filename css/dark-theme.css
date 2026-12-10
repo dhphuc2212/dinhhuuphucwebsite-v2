@@ -1588,4 +1588,158 @@ html[data-theme="night"] .dhp-dd-item.danger {
   .chess-cell {
     padding: 4px !important;
   }
+   /* =========================================================
+   INTERACTIVE NIGHT / DAY SCENE WIDGET
+   ========================================================= */
+.dhp-scene-card {
+  display: grid;
+  grid-template-columns: 185px 1fr;
+  gap: 16px;
+  align-items: center;
+  padding: 14px 16px !important;
+  border-radius: 18px !important;
+}
+
+.dhp-scene-sky {
+  position: relative;
+  height: 112px;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1px solid var(--border-color);
+  background: linear-gradient(180deg, #091124, #1b2f54);
+  transition: background 0.55s ease;
+}
+
+.dhp-scene-card.is-day .dhp-scene-sky {
+  background: linear-gradient(180deg, #4ea8de, #bde0fe);
+}
+
+.dhp-scene-stars {
+  position: absolute;
+  inset: 0;
+  opacity: 1;
+  transition: opacity 0.45s ease;
+  background-image:
+    radial-gradient(1.8px 1.8px at 18% 24%, #ffffff, transparent),
+    radial-gradient(1.4px 1.4px at 44% 18%, #e2e8f0, transparent),
+    radial-gradient(1.8px 1.8px at 74% 26%, #ffffff, transparent),
+    radial-gradient(1.4px 1.4px at 56% 42%, #cbd5e1, transparent);
+}
+
+.dhp-scene-card.is-day .dhp-scene-stars {
+  opacity: 0;
+}
+
+.dhp-scene-moon,
+.dhp-scene-sun {
+  position: absolute;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.4s ease;
+}
+
+.dhp-scene-moon {
+  top: 12px;
+  right: 16px;
+  background: #fef08a;
+  box-shadow: 0 0 16px rgba(254, 240, 138, 0.55);
+  opacity: 1;
+}
+
+.dhp-scene-sun {
+  top: 12px;
+  left: 16px;
+  background: #facc15;
+  box-shadow: 0 0 18px rgba(250, 204, 21, 0.7);
+  opacity: 0;
+  transform: translateY(28px);
+}
+
+.dhp-scene-card.is-day .dhp-scene-moon {
+  opacity: 0;
+  transform: translateY(28px);
+}
+
+.dhp-scene-card.is-day .dhp-scene-sun {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.dhp-scene-hill {
+  position: absolute;
+  left: -12%;
+  right: -12%;
+  bottom: -34px;
+  height: 68px;
+  border-radius: 50%;
+  background: #0d192b;
+  transition: background-color 0.55s ease;
+}
+
+.dhp-scene-card.is-day .dhp-scene-hill {
+  background: #40916c;
+}
+
+.dhp-scene-mascot {
+  position: absolute;
+  bottom: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 64px;
+  height: 54px;
+  cursor: pointer;
+  z-index: 2;
+}
+
+.dhp-scene-mascot svg {
+  width: 100%;
+  height: 100%;
+  transition: transform 0.3s ease;
+}
+
+.dhp-scene-mascot.is-pulse svg {
+  transform: translateY(-4px) scale(1.08);
+}
+
+.dhp-scene-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.dhp-scene-top-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.dhp-scene-badge {
+  font-family: "JetBrains Mono", monospace;
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  border: 1px solid var(--border-color);
+}
+
+.dhp-scene-text {
+  font-size: 0.86rem;
+  color: var(--text-secondary);
+  line-height: 1.45;
+}
+
+@media (max-width: 640px) {
+  .dhp-scene-card {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+  .dhp-scene-sky {
+    height: 104px;
+  }
 }
