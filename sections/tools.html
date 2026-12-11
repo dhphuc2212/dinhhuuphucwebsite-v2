@@ -1,0 +1,413 @@
+<section class="tab-panel fade-slide-in">
+  <div class="card hover-card tools-shell">
+    <div class="tools-top-bar">
+      <div>
+        <div class="section-eyebrow">05 / BỘ CÔNG CỤ VĂN PHÒNG & TIỆN ÍCH</div>
+        <h2 class="section-title" style="margin-top:4px;">Workspace Tools — Xử lý trực tiếp trên trình duyệt</h2>
+        <p class="work-desc" style="margin-top:4px;margin-bottom:0;">
+          Zero-upload: file PDF, ảnh, bảng tính và dữ liệu của bạn được xử lý cục bộ ngay trên trình duyệt.
+        </p>
+      </div>
+
+      <div class="tools-search-box">
+        <input
+          type="search"
+          id="toolsQuickFilterInput"
+          class="search-input"
+          style="width:100%;"
+          placeholder="🔍 Tìm nhanh công cụ (VD: PDF, CSV, VNI, 2FA, QR, ZIP, kg...)"
+        />
+      </div>
+    </div>
+
+    <div class="tools-cat-tabs" role="tablist" aria-label="Nhóm công cụ">
+      <button type="button" class="tool-cat-btn active" data-tool-cat="pdf">📄 1. PDF Tools</button>
+      <button type="button" class="tool-cat-btn" data-tool-cat="unit">⚖️ 2. Unit Converter</button>
+      <button type="button" class="tool-cat-btn" data-tool-cat="docs">📊 3. File, Bảng & Font</button>
+      <button type="button" class="tool-cat-btn" data-tool-cat="auth">🔐 4. 2FA TOTP & QR</button>
+      <button type="button" class="tool-cat-btn" data-tool-cat="media">🖼️ 5. Ảnh & ZIP</button>
+    </div>
+
+    <!-- =========================================================
+         NHÓM 1: PDF TOOLS (TRỌNG TÂM ƯU TIÊN)
+         ========================================================= -->
+    <div id="toolGroupPdf" class="tool-cat-panel">
+      <div class="tool-dropzone">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+          <strong>📂 Chọn một hoặc nhiều file PDF để thao tác:</strong>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <input type="file" id="pdfFilesInput" accept="application/pdf,.pdf" multiple />
+            <button type="button" id="pdfClearFilesBtn" class="btn btn-outline btn-sm">Xóa danh sách</button>
+          </div>
+        </div>
+        <div id="pdfFileChips" class="pdf-file-chips">
+          <span class="ai-hint" style="margin:0;">Chưa chọn file PDF nào. Bạn có thể bấm ↑/↓ trên từng file để đổi thứ tự gộp.</span>
+        </div>
+        <div id="pdfGlobalStatus" class="ai-hint" style="margin:0;font-weight:700;color:var(--accent);"></div>
+      </div>
+
+      <div class="tool-cards-grid">
+        <div class="tool-card" data-tool-keywords="pdf gop merge noi file trang">
+          <div class="tool-card-head">
+            <span class="tool-badge">PDF 01</span>
+          </div>
+          <h4>Gộp & Sắp xếp file PDF</h4>
+          <p class="tool-desc">Nối toàn bộ các file PDF trong danh sách phía trên theo đúng thứ tự đã sắp xếp.</p>
+          <button type="button" id="pdfMergeActionBtn" class="btn btn-primary btn-sm" style="margin-top:auto;">Gộp & Tải file PDF</button>
+        </div>
+
+        <div class="tool-card" data-tool-keywords="pdf tach xoa trang filter range">
+          <div class="tool-card-head">
+            <span class="tool-badge">PDF 02</span>
+          </div>
+          <h4>Tách / Xóa trang theo dải số</h4>
+          <p class="tool-desc">Áp dụng cho file PDF đầu tiên. Nhập trang giữ lại (VD: <code>2-end</code> bỏ trang 1, hoặc <code>1,3,5-8</code>).</p>
+          <input type="text" id="pdfRangeInput" class="tool-field" value="2-end" placeholder="VD: 2-end hoặc 1,3,5-7" />
+          <button type="button" id="pdfExtractRangeBtn" class="btn btn-outline btn-sm">Xuất các trang đã chọn</button>
+        </div>
+
+        <div class="tool-card" data-tool-keywords="pdf xoay rotate lat trang">
+          <div class="tool-card-head">
+            <span class="tool-badge">PDF 03</span>
+          </div>
+          <h4>Xoay trang PDF</h4>
+          <p class="tool-desc">Xoay chiều toàn bộ trang của file PDF đầu tiên khi scan bị ngược/ngang.</p>
+          <select id="pdfRotateSelect" class="tool-select">
+            <option value="90">Xoay 90° theo chiều kim đồng hồ</option>
+            <option value="180">Xoay 180°</option>
+            <option value="270">Xoay 270° (ngược chiều kim đồng hồ)</option>
+          </select>
+          <button type="button" id="pdfRotateActionBtn" class="btn btn-outline btn-sm">Xoay & Tải PDF</button>
+        </div>
+
+        <div class="tool-card" data-tool-keywords="pdf cat le crop margin">
+          <div class="tool-card-head">
+            <span class="tool-badge">PDF 04</span>
+          </div>
+          <h4>Cắt lề trang PDF (Crop)</h4>
+          <p class="tool-desc">Thu gọn lề trắng thừa 4 cạnh (tính theo điểm ảnh pt) cho file PDF đầu tiên.</p>
+          <div class="tool-row-2">
+            <input type="number" id="pdfCropTopBottom" class="tool-field" value="24" min="0" max="200" placeholder="Lề trên/dưới (pt)" />
+            <input type="number" id="pdfCropLeftRight" class="tool-field" value="24" min="0" max="200" placeholder="Lề trái/phải (pt)" />
+          </div>
+          <button type="button" id="pdfCropActionBtn" class="btn btn-outline btn-sm">Cắt lề & Tải PDF</button>
+        </div>
+
+        <div class="tool-card" data-tool-keywords="pdf danh so trang watermark dong dau nhan">
+          <div class="tool-card-head">
+            <span class="tool-badge">PDF 05</span>
+          </div>
+          <h4>Đánh số trang & Watermark</h4>
+          <p class="tool-desc">Đóng chữ mờ (tùy chọn) và đánh số trang ở góc dưới cho file PDF đầu tiên.</p>
+          <input type="text" id="pdfWatermarkInput" class="tool-field" placeholder="Chữ watermark (VD: NỘI BỘ — để trống nếu chỉ đánh số)" />
+          <label class="dhp-toggle-label" style="font-size:0.82rem;">
+            <input type="checkbox" id="pdfPageNumberCheck" checked />
+            <span>Tự động đánh số trang (1 / N) ở góc dưới</span>
+          </label>
+          <button type="button" id="pdfStampActionBtn" class="btn btn-outline btn-sm">Áp dụng & Tải PDF</button>
+        </div>
+
+        <div class="tool-card" data-tool-keywords="anh sang pdf images to pdf jpg png">
+          <div class="tool-card-head">
+            <span class="tool-badge">PDF 06</span>
+          </div>
+          <h4>Ghép nhiều ảnh → 1 file PDF</h4>
+          <p class="tool-desc">Chọn nhiều ảnh chụp hóa đơn, giấy tờ (<code>JPG</code>, <code>PNG</code>) để đóng gói thành 1 file PDF.</p>
+          <input type="file" id="imagesToPdfInput" accept="image/png,image/jpeg,image/webp" multiple />
+          <button type="button" id="imagesToPdfBtn" class="btn btn-outline btn-sm">Tạo PDF từ ảnh</button>
+        </div>
+
+        <div class="tool-card tool-card-wide" data-tool-keywords="pdf to png jpg thumbnail chon trang xuat anh">
+          <div class="tool-card-head">
+            <span class="tool-badge">PDF 07 — TRỰC QUAN</span>
+          </div>
+          <h4>PDF → PNG / JPG & Tích chọn giữ/xóa từng trang trên Thumbnail</h4>
+          <p class="tool-desc">
+            Render từng trang của file PDF đầu tiên: tải từng trang thành ảnh PNG/JPG, hoặc bỏ tích các trang thừa rồi xuất thành file PDF mới.
+          </p>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+            <select id="pdfRenderScaleSelect" class="tool-select" style="width:auto;">
+              <option value="1.2">Độ nét tiêu chuẩn (1.2x)</option>
+              <option value="2.0" selected>Độ nét cao in ấn (2.0x)</option>
+            </select>
+            <button type="button" id="pdfRenderThumbsBtn" class="btn btn-primary btn-sm">Hiển thị thumbnail các trang</button>
+            <button type="button" id="pdfExportCheckedBtn" class="btn btn-outline btn-sm hidden">Xuất PDF chỉ gồm các trang đang tích</button>
+          </div>
+          <div id="pdfThumbnailsGrid" class="pdf-thumb-grid"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- =========================================================
+         NHÓM 2: UNIT CONVERTER (KHU RIÊNG KIỂU JELLYKIT)
+         ========================================================= -->
+    <div id="toolGroupUnit" class="tool-cat-panel hidden">
+      <div class="tool-cards-grid">
+        <div class="tool-card tool-card-wide" data-tool-keywords="unit converter khoi luong kg g tan quy cach dong goi bao 5kg tui 1kg">
+          <div class="tool-card-head">
+            <span class="tool-badge">UNIT 01 — KHỐI LƯỢNG & QUY CÁCH</span>
+          </div>
+          <h4>Quy đổi Khối lượng & Tách quy cách đóng gói (Bao 5kg / Túi 1kg)</h4>
+          <p class="tool-desc">Gõ số ở bất kỳ ô nào để quy đổi 2 chiều tức thì và tự động tính phương án đóng bao 5kg / túi 1kg.</p>
+          <div class="unit-hero-box">
+            <div>
+              <label class="mini-label">Giá trị gốc</label>
+              <input type="number" id="weightValA" class="tool-field" value="25" step="any" />
+              <select id="weightUnitA" class="tool-select" style="margin-top:6px;">
+                <option value="g">Gram (g)</option>
+                <option value="kg" selected>Kilogram (kg)</option>
+                <option value="ton">Tấn (t)</option>
+                <option value="lb">Pound (lb)</option>
+                <option value="oz">Ounce (oz)</option>
+              </select>
+            </div>
+            <button type="button" id="weightSwapBtn" class="btn btn-outline btn-sm unit-swap-btn" title="Đảo chiều đơn vị">⇄</button>
+            <div>
+              <label class="mini-label">Kết quả quy đổi</label>
+              <input type="number" id="weightValB" class="tool-field" value="25000" step="any" />
+              <select id="weightUnitB" class="tool-select" style="margin-top:6px;">
+                <option value="g" selected>Gram (g)</option>
+                <option value="kg">Kilogram (kg)</option>
+                <option value="ton">Tấn (t)</option>
+                <option value="lb">Pound (lb)</option>
+                <option value="oz">Ounce (oz)</option>
+              </select>
+            </div>
+          </div>
+          <div id="weightPackagingBox" class="dhp-brain-saved-pill" style="padding:10px 12px;border-radius:10px;font-size:0.86rem;"></div>
+          <div id="weightQuickRef" class="unit-quick-table"></div>
+        </div>
+
+        <div class="tool-card tool-card-wide" data-tool-keywords="unit converter chieu dai mm cm dm m km inch foot">
+          <div class="tool-card-head">
+            <span class="tool-badge">UNIT 02 — CHIỀU DÀI & KÍCH THƯỚC</span>
+          </div>
+          <h4>Quy đổi Chiều dài (mm, cm, dm, m, km, inch, foot)</h4>
+          <p class="tool-desc">Đổi nhanh thông số kích thước bao bì, thùng hàng, kệ trưng bày và khoảng cách.</p>
+          <div class="unit-hero-box">
+            <div>
+              <label class="mini-label">Giá trị gốc</label>
+              <input type="number" id="lengthValA" class="tool-field" value="1" step="any" />
+              <select id="lengthUnitA" class="tool-select" style="margin-top:6px;">
+                <option value="mm">Milimet (mm)</option>
+                <option value="cm">Centimet (cm)</option>
+                <option value="dm">Decimet (dm)</option>
+                <option value="m" selected>Met (m)</option>
+                <option value="km">Kilomet (km)</option>
+                <option value="in">Inch (in)</option>
+                <option value="ft">Foot (ft)</option>
+              </select>
+            </div>
+            <button type="button" id="lengthSwapBtn" class="btn btn-outline btn-sm unit-swap-btn" title="Đảo chiều đơn vị">⇄</button>
+            <div>
+              <label class="mini-label">Kết quả quy đổi</label>
+              <input type="number" id="lengthValB" class="tool-field" value="100" step="any" />
+              <select id="lengthUnitB" class="tool-select" style="margin-top:6px;">
+                <option value="mm">Milimet (mm)</option>
+                <option value="cm" selected>Centimet (cm)</option>
+                <option value="dm">Decimet (dm)</option>
+                <option value="m">Met (m)</option>
+                <option value="km">Kilomet (km)</option>
+                <option value="in">Inch (in)</option>
+                <option value="ft">Foot (ft)</option>
+              </select>
+            </div>
+          </div>
+          <div id="lengthQuickRef" class="unit-quick-table"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- =========================================================
+         NHÓM 3: FILE, BẢNG TÍNH, FONT VIỆT & XỬ LÝ VĂN BẢN
+         ========================================================= -->
+    <div id="toolGroupDocs" class="tool-cat-panel hidden">
+      <div class="tool-cards-grid">
+        <div class="tool-card" data-tool-keywords="csv xlsx excel bang tinh chuyen doi">
+          <div class="tool-card-head"><span class="tool-badge">DATA 01</span></div>
+          <h4>Chuyển đổi CSV ↔ XLSX (Excel)</h4>
+          <p class="tool-desc">Chọn file <code>.csv</code> để xuất sang file <code>.xlsx</code> chuẩn, hoặc chọn <code>.xlsx</code> để xuất ra <code>.csv</code>.</p>
+          <input type="file" id="csvXlsxFileInput" accept=".csv,.xlsx,.xls" />
+          <div class="tool-row-2">
+            <button type="button" id="convertToXlsxBtn" class="btn btn-primary btn-sm">Xuất .XLSX</button>
+            <button type="button" id="convertToCsvBtn" class="btn btn-outline btn-sm">Xuất .CSV</button>
+          </div>
+        </div>
+
+        <div class="tool-card" data-tool-keywords="doc docx txt van ban word">
+          <div class="tool-card-head"><span class="tool-badge">DOC 02</span></div>
+          <h4>Chuyển đổi DOC / TXT ↔ DOCX</h4>
+          <p class="tool-desc">Trích xuất văn bản từ <code>.doc</code>/<code>.docx</code> hoặc đóng gói nội dung chữ sạch thành file <code>.docx</code> (lưu ý: file <code>.doc</code> cũ nhiều bảng phức tạp nên kiểm tra lại bố cục).</p>
+          <input type="file" id="docFileInput" accept=".doc,.docx,.txt" />
+          <div class="tool-row-2">
+            <button type="button" id="exportDocxBtn" class="btn btn-primary btn-sm">Xuất .DOCX</button>
+            <button type="button" id="exportTxtBtn" class="btn btn-outline btn-sm">Xuất .TXT</button>
+          </div>
+        </div>
+
+        <div class="tool-card tool-card-wide" data-tool-keywords="font tieng viet vni tcvn3 unicode chuyen ma">
+          <div class="tool-card-head"><span class="tool-badge">FONT 03 — TIẾNG VIỆT</span></div>
+          <h4>Chuyển đổi bảng mã Font tiếng Việt (VNI / TCVN3 ↔ Unicode)</h4>
+          <p class="tool-desc">Sửa nhanh văn bản cũ bị lỗi font VNI-Times hoặc .VnTime sang Unicode chuẩn (và ngược lại).</p>
+          <div class="tool-row-2">
+            <select id="vnFontDirection" class="tool-select">
+              <option value="vni_to_uni">VNI-Windows → Unicode</option>
+              <option value="tcvn3_to_uni">TCVN3 (.VnTime) → Unicode</option>
+              <option value="uni_to_vni">Unicode → VNI-Windows</option>
+            </select>
+            <button type="button" id="vnFontConvertBtn" class="btn btn-primary btn-sm">Chuyển mã & Sao chép</button>
+          </div>
+          <div class="tool-row-2">
+            <textarea id="vnFontSource" class="tool-textarea" placeholder="Dán đoạn văn bản bị lỗi font VNI / TCVN3 vào đây..."></textarea>
+            <textarea id="vnFontResult" class="tool-textarea" readonly placeholder="Kết quả Unicode sạch sẽ hiển thị tại đây..."></textarea>
+          </div>
+        </div>
+
+        <div class="tool-card" data-tool-keywords="json csv format kiem tra du lieu">
+          <div class="tool-card-head"><span class="tool-badge">DATA 04</span></div>
+          <h4>Format JSON & CSV ↔ JSON</h4>
+          <p class="tool-desc">Làm đẹp/kiểm tra lỗi cú pháp JSON hoặc chuyển qua lại giữa CSV và JSON.</p>
+          <textarea id="jsonCsvInput" class="tool-textarea" placeholder='Dán JSON hoặc CSV tại đây...'></textarea>
+          <div class="tool-row-3">
+            <button type="button" id="formatJsonBtn" class="btn btn-primary btn-sm">Format JSON</button>
+            <button type="button" id="csvToJsonBtn" class="btn btn-outline btn-sm">CSV → JSON</button>
+            <button type="button" id="jsonToCsvBtn" class="btn btn-outline btn-sm">JSON → CSV</button>
+          </div>
+        </div>
+
+        <div class="tool-card" data-tool-keywords="dem tu ky tu loc trung tach cot">
+          <div class="tool-card-head"><span class="tool-badge">TEXT 05</span></div>
+          <h4>Đếm ký tự, Lọc trùng & Tách/Gộp dòng</h4>
+          <p class="tool-desc">Dọn danh sách tên/mã hàng, xóa dòng trùng lặp, chuẩn hóa khoảng trắng hoặc đổi chữ hoa/thường.</p>
+          <textarea id="textCleanInput" class="tool-textarea" placeholder="Nhập danh sách hoặc đoạn văn bản..."></textarea>
+          <div id="textCleanStats" class="ai-hint" style="margin:0;">0 ký tự • 0 từ • 0 dòng</div>
+          <div class="tool-row-3">
+            <button type="button" id="textDedupeBtn" class="btn btn-primary btn-sm">Lọc trùng dòng</button>
+            <button type="button" id="textUpperBtn" class="btn btn-outline btn-sm">IN HOA</button>
+            <button type="button" id="textTrimLinesBtn" class="btn btn-outline btn-sm">Xóa dòng trống</button>
+          </div>
+        </div>
+
+        <div class="tool-card" data-tool-keywords="phan tram chenh lech chiet khau tinh nhanh">
+          <div class="tool-card-head"><span class="tool-badge">MATH 06</span></div>
+          <h4>Tính Phần trăm & Chênh lệch nhanh</h4>
+          <p class="tool-desc">Tính chiết khấu, tỷ lệ tăng/giảm giá hoặc biên lợi nhuận nhanh.</p>
+          <div class="tool-row-2">
+            <input type="number" id="pctBaseVal" class="tool-field" value="100000" placeholder="Giá gốc / Số A" />
+            <input type="number" id="pctRateVal" class="tool-field" value="15" placeholder="% hoặc Số B" />
+          </div>
+          <div id="pctResultText" class="dhp-brain-saved-pill" style="padding:8px 10px;border-radius:10px;font-size:0.84rem;">
+            15% của 100,000 = 15,000 • Sau giảm: 85,000 • Sau tăng: 115,000
+          </div>
+        </div>
+
+        <div class="tool-card tool-card-wide" data-tool-keywords="diff so sanh 2 doan van ban">
+          <div class="tool-card-head"><span class="tool-badge">TEXT 07 — DIFF</span></div>
+          <h4>So sánh 2 đoạn văn bản (Text Diff)</h4>
+          <p class="tool-desc">Đối chiếu nhanh sự khác biệt từng dòng giữa bản cũ và bản mới (hợp đồng, báo giá, nội dung).</p>
+          <div class="tool-row-2">
+            <textarea id="diffLeftInput" class="tool-textarea" placeholder="Văn bản gốc (Bản A)..."></textarea>
+            <textarea id="diffRightInput" class="tool-textarea" placeholder="Văn bản đối chiếu (Bản B)..."></textarea>
+          </div>
+          <button type="button" id="runDiffBtn" class="btn btn-primary btn-sm" style="align-self:flex-start;">So sánh khác biệt</button>
+          <div id="diffOutputBox" class="diff-output-box hidden"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- =========================================================
+         NHÓM 4: 2FA TOTP (30S + GOOGLE DRIVE APPDATA) & TẠO MÃ QR
+         ========================================================= -->
+    <div id="toolGroupAuth" class="tool-cat-panel hidden">
+      <div class="tool-cards-grid">
+        <div class="tool-card tool-card-wide" data-tool-keywords="2fa totp google authenticator otp drive">
+          <div class="tool-card-head">
+            <span class="tool-badge">2FA TOTP • CHUẨN 30S</span>
+            <span id="totpDriveStatusBadge" class="ai-sync-tag">💾 Chưa đồng bộ Drive</span>
+          </div>
+          <h4>Trình lấy mã 2FA (TOTP) & Đồng bộ mã hóa trên Google Drive</h4>
+          <p class="tool-desc">
+            Tạo mã OTP 6 số theo chu kỳ chuẩn <strong>30 giây</strong> (tương thích Google Authenticator). Khi đăng nhập Google, bạn có thể lưu danh sách Secret Key (đã mã hóa AES-GCM bằng Master PIN) vào thư mục ẩn <code>appDataFolder</code> trên chính Google Drive của tài khoản đó.
+          </p>
+
+          <div class="dhp-brain-add-box" style="gap:10px;">
+            <div class="tool-row-3">
+              <input type="text" id="totpIssuerInput" class="tool-field" placeholder="Tên dịch vụ (VD: GitHub, Cloudflare...)" />
+              <input type="text" id="totpSecretField" class="tool-field" placeholder="Secret Key (Base32) hoặc link otpauth://..." autocomplete="off" />
+              <input type="password" id="totpMasterPinInput" class="tool-field" placeholder="Master PIN mã hóa Drive (tùy chọn)" autocomplete="new-password" />
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+              <button type="button" id="totpAddAccountBtn" class="btn btn-primary btn-sm">+ Thêm vào danh sách</button>
+              <button type="button" id="totpSyncLoadDriveBtn" class="btn btn-outline btn-sm">☁️ Tải kho từ Google Drive</button>
+              <button type="button" id="totpSyncSaveDriveBtn" class="btn btn-outline btn-sm">☁️ Lưu kho lên Google Drive</button>
+            </div>
+          </div>
+
+          <div id="totpVaultContainer" class="totp-vault-list" style="margin-top:10px;"></div>
+        </div>
+
+        <div class="tool-card tool-card-wide" data-tool-keywords="qr code tao ma qr link">
+          <div class="tool-card-head"><span class="tool-badge">QR GENERATOR</span></div>
+          <h4>Tạo mã QR nhanh & Tải ảnh PNG</h4>
+          <p class="tool-desc">Tạo mã QR cho đường link, số tài khoản, thông tin liên hệ hoặc ghi chú ngắn.</p>
+          <div class="tool-row-2" style="align-items:center;">
+            <div style="display:flex;flex-direction:column;gap:8px;">
+              <textarea id="qrTextInput" class="tool-textarea" placeholder="Nhập link hoặc nội dung cần tạo QR..."></textarea>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <button type="button" id="qrMakeBtn" class="btn btn-primary btn-sm">Tạo mã QR</button>
+                <a id="qrDownloadLink" class="btn btn-outline btn-sm hidden" download="qr-code.png">Tải ảnh QR (.png)</a>
+              </div>
+            </div>
+            <div id="qrCanvasPreview" style="display:flex;justify-content:center;align-items:center;min-height:180px;"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- =========================================================
+         NHÓM 5: HÌNH ẢNH, ĐÓNG GÓI ZIP & TRÍCH KHUNG VIDEO
+         ========================================================= -->
+    <div id="toolGroupMedia" class="tool-cat-panel hidden">
+      <div class="tool-cards-grid">
+        <div class="tool-card tool-card-wide" data-tool-keywords="anh nen resize doi dinh dang jpg png webp batch exif">
+          <div class="tool-card-head"><span class="tool-badge">IMAGE 01 — BATCH</span></div>
+          <h4>Nén ảnh, Đổi định dạng (JPG / PNG / WebP) & Resize hàng loạt</h4>
+          <p class="tool-desc">Xử lý nhiều ảnh cùng lúc ngay trên trình duyệt, tự động loại bỏ EXIF GPS/thiết bị khi xuất file mới.</p>
+          <input type="file" id="imgBatchInput" accept="image/png,image/jpeg,image/webp" multiple />
+          <div class="tool-row-3">
+            <select id="imgFormatSelect" class="tool-select">
+              <option value="image/webp">Xuất WebP (Nhẹ nhất)</option>
+              <option value="image/jpeg">Xuất JPG</option>
+              <option value="image/png">Xuất PNG</option>
+            </select>
+            <input type="number" id="imgMaxWidthInput" class="tool-field" value="1600" min="100" max="6000" placeholder="Chiều rộng tối đa (px)" />
+            <input type="number" id="imgQualityInput" class="tool-field" value="0.82" step="0.05" min="0.1" max="1" placeholder="Chất lượng (0.1 - 1.0)" />
+          </div>
+          <button type="button" id="imgBatchRunBtn" class="btn btn-primary btn-sm" style="align-self:flex-start;">Xử lý & Tải các ảnh</button>
+          <div id="imgBatchStatus" class="ai-hint" style="margin:0;"></div>
+        </div>
+
+        <div class="tool-card" data-tool-keywords="zip nen giai nen file">
+          <div class="tool-card-head"><span class="tool-badge">FILE 02 — ZIP</span></div>
+          <h4>Nén & Giải nén file .ZIP</h4>
+          <p class="tool-desc">Gom nhiều file thành 1 file <code>.zip</code> hoặc mở xem danh sách file bên trong <code>.zip</code>.</p>
+          <input type="file" id="zipFilesInput" multiple />
+          <div class="tool-row-2">
+            <button type="button" id="createZipBtn" class="btn btn-primary btn-sm">Nén thành .ZIP</button>
+            <button type="button" id="inspectZipBtn" class="btn btn-outline btn-sm">Mở xem .ZIP</button>
+          </div>
+          <div id="zipOutputList" class="ai-hint" style="margin:0;"></div>
+        </div>
+
+        <div class="tool-card" data-tool-keywords="video trich khung hinh frame png">
+          <div class="tool-card-head"><span class="tool-badge">MEDIA 03 — VIDEO FRAME</span></div>
+          <h4>Trích khung hình từ Video</h4>
+          <p class="tool-desc">Chọn video ngắn, tua đến giây mong muốn và chụp khung hình thành ảnh <code>PNG</code>.</p>
+          <input type="file" id="videoFrameInput" accept="video/*" />
+          <video id="videoFramePlayer" controls class="hidden" style="width:100%;border-radius:10px;max-height:200px;"></video>
+          <button type="button" id="captureVideoFrameBtn" class="btn btn-outline btn-sm hidden">📸 Chụp khung hình hiện tại (PNG)</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
