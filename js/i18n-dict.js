@@ -7,6 +7,8 @@
     ["Công việc", "Work"],
     ["Mini Game", "Mini Game"],
     ["Second Brain", "Second Brain"],
+    ["Công cụ", "Tools"],
+    ["05 / Bộ công cụ tiện ích", "05 / Utility Toolbox"],
     ["Giao diện", "Theme"],
     ["Đăng nhập Google", "Sign in with Google"],
     ["Liên hệ Zalo", "Contact Zalo"],
@@ -25,6 +27,22 @@
     ["Làm gì có ảnh nóng nào ở đây đâu! Quay lại trò chuyện với AI hoặc chơi thử ván Cờ Caro, Rắn săn mồi nhé.", "There are no spicy photos here! Head back to chat with AI or play a round of Caro or Snake."],
     ["Đã hiểu, quay lại", "Got it, go back"],
     ["Mở menu điều hướng", "Open navigation menu"],
+
+    // Tab 05: Workspace Tools
+    ["05 / BỘ CÔNG CỤ VĂN PHÒNG & TIỆN ÍCH", "05 / OFFICE & UTILITY TOOLBOX"],
+    ["Workspace Tools — Xử lý trực tiếp trên trình duyệt", "Workspace Tools — Browser-Local Processing"],
+    ["Zero-upload: file PDF, ảnh, bảng tính và dữ liệu của bạn được xử lý cục bộ ngay trên trình duyệt.", "Zero-upload: PDFs, images, spreadsheets, and data are processed locally in your browser."],
+    ["1. PDF Tools", "1. PDF Tools"],
+    ["2. Unit Converter", "2. Unit Converter"],
+    ["3. File, Bảng & Font", "3. Files, Sheets & Fonts"],
+    ["4. 2FA TOTP & QR", "4. 2FA TOTP & QR"],
+    ["5. Ảnh & ZIP", "5. Images & ZIP"],
+    ["Gộp & Sắp xếp file PDF", "Merge & Reorder PDFs"],
+    ["Tách / Xóa trang theo dải số", "Split / Delete Pages by Range"],
+    ["Xoay trang PDF", "Rotate PDF Pages"],
+    ["Cắt lề trang PDF (Crop)", "Crop PDF Margins"],
+    ["Đánh số trang & Watermark", "Page Numbers & Watermark"],
+    ["Ghép nhiều ảnh → 1 file PDF", "Images → Single PDF"],
 
     // Tab 01: Cá nhân, Chat AI & Google Calendar
     ["01 / GIỚI THIỆU CÁ NHÂN", "01 / PERSONAL INTRO"],
