@@ -1,6 +1,6 @@
 (function () {
   const THEME_STORAGE_KEY = "dhp_theme_mode";
-  const THEME_SOURCE_KEY = "dhp_theme_source"; // "auto" | "manual"
+  const THEME_SOURCE_KEY = "dhp_theme_source";
   const VALID_THEMES = ["night", "day"];
   const THEME_ICONS = { night: "🌙", day: "☀️" };
 
@@ -177,7 +177,7 @@
   }
 
   const mountEl = document.getElementById("sectionMount");
-  const validTabs = ["about", "work", "minigame", "brain"];
+  const validTabs = ["about", "work", "minigame", "brain", "tools"];
   const tabCache = {};
   let currentTab = "about";
   const initializedSubGames = new Set();
@@ -414,6 +414,8 @@
       switchMiniGameTab(defaultGame, true);
     } else if (targetTab === "brain") {
       window.SecondBrainManager?.initTab?.();
+    } else if (targetTab === "tools") {
+      window.DhpToolsManager?.initTab?.();
     }
 
     window.DhpI18n?.applyToDom?.(mountEl);
