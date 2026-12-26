@@ -15,7 +15,7 @@
           id="toolsQuickFilterInput"
           class="search-input"
           style="width:100%;"
-          placeholder="🔍 Tìm nhanh công cụ (VD: PDF, CSV, VNI, 2FA, QR, ZIP, kg...)"
+          placeholder="🔍 Tìm nhanh công cụ (VD: PDF, Drive, CSV, VNI, 2FA, QR, ZIP, kg...)"
         />
       </div>
     </div>
@@ -26,6 +26,7 @@
       <button type="button" class="tool-cat-btn" data-tool-cat="docs">📊 3. File, Bảng & Font</button>
       <button type="button" class="tool-cat-btn" data-tool-cat="auth">🔐 4. 2FA TOTP & QR</button>
       <button type="button" class="tool-cat-btn" data-tool-cat="media">🖼️ 5. Ảnh & ZIP</button>
+      <button type="button" class="tool-cat-btn" data-tool-cat="drive">☁️ 6. Google Drive</button>
     </div>
 
     <!-- =========================================================
@@ -406,6 +407,125 @@
           <input type="file" id="videoFrameInput" accept="video/*" />
           <video id="videoFramePlayer" controls playsinline preload="metadata" class="hidden" style="width:100%;border-radius:10px;max-height:200px;"></video>
           <button type="button" id="captureVideoFrameBtn" class="btn btn-outline btn-sm hidden">📸 Chụp khung hình hiện tại (PNG)</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- =========================================================
+         NHÓM 6: COPY FOLDER GOOGLE DRIVE -> GOOGLE DRIVE
+         ========================================================= -->
+    <div id="toolGroupDrive" class="tool-cat-panel hidden">
+      <div class="tool-cards-grid">
+        <div class="tool-card tool-card-wide" data-tool-keywords="google drive shared drive copy folder sao chep colab chuyen file">
+          <div class="tool-card-head">
+            <span class="tool-badge">GOOGLE DRIVE API V3 • SERVER-TO-SERVER</span>
+            <span id="driveCopyAuthBadge" class="ai-sync-tag">🔒 Chưa cấp quyền Google Drive</span>
+          </div>
+          <h4>Sao chép thư mục từ Shared Drive sang Google Drive của bạn</h4>
+          <p class="tool-desc">
+            Sao chép toàn bộ thư mục & tệp tin trực tiếp giữa các máy chủ Google (<strong>không tải qua máy bạn</strong>, tốc độ cực nhanh, tự động bỏ qua tệp đã tồn tại nếu chạy lại). Hỗ trợ cả <strong>Shared Drive</strong>, thư mục công khai, Shortcut và giới hạn an toàn theo hạn mức <strong>750 GB/ngày</strong> của Google.
+          </p>
+
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+            <button type="button" id="driveCopyGrantBtn" class="btn btn-outline btn-sm">🔑 Cấp quyền Google Drive</button>
+            <a
+              href="https://colab.research.google.com/github/dhphuc2212/Copy-Folder-Google-Drive-to-Google-Drive/blob/main/Copy_Folder_Google_Drive_to_Google_Drive.ipynb"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="btn btn-outline btn-sm"
+            >🚀 Mở bản Google Colab</a>
+            <a
+              href="https://github.com/dhphuc2212/Copy-Folder-Google-Drive-to-Google-Drive"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="btn btn-outline btn-sm"
+            >📦 GitHub Repo</a>
+          </div>
+
+          <div class="dhp-brain-add-box" style="gap:10px;margin-top:4px;">
+            <div class="tool-row-2">
+              <div style="display:flex;flex-direction:column;gap:4px;">
+                <label for="driveCopySourceInput" style="font-size:0.8rem;font-weight:600;">1. Link / ID Shared Drive hoặc thư mục nguồn</label>
+                <input
+                  type="text"
+                  id="driveCopySourceInput"
+                  class="tool-field"
+                  placeholder="https://drive.google.com/drive/folders/..."
+                  autocomplete="off"
+                />
+              </div>
+              <div style="display:flex;flex-direction:column;gap:4px;">
+                <label for="driveCopyDestInput" style="font-size:0.8rem;font-weight:600;">2. Link / ID thư mục Google Drive đích của bạn</label>
+                <input
+                  type="text"
+                  id="driveCopyDestInput"
+                  class="tool-field"
+                  placeholder="https://drive.google.com/drive/folders/..."
+                  autocomplete="off"
+                />
+              </div>
+            </div>
+
+            <div class="tool-row-3">
+              <input
+                type="text"
+                id="driveCopyExcludeInput"
+                class="tool-field"
+                placeholder="Bỏ qua tên chứa chuỗi (VD: .tmp, backup)"
+                autocomplete="off"
+              />
+              <input
+                type="number"
+                id="driveCopyLimitGbInput"
+                class="tool-field"
+                value="700"
+                min="1"
+                max="750"
+                step="10"
+                placeholder="Giới hạn dung lượng tối đa (GB)"
+              />
+              <label class="drive-copy-check-label">
+                <input type="checkbox" id="driveCopyWrapRootCheck" checked />
+                <span>Tạo thư mục con cùng tên nguồn trong đích</span>
+              </label>
+            </div>
+
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+              <button type="button" id="driveCopyStartBtn" class="btn btn-primary btn-sm">▶ Bắt đầu sao chép</button>
+              <button type="button" id="driveCopyPauseBtn" class="btn btn-outline btn-sm hidden">⏸ Tạm dừng</button>
+              <button type="button" id="driveCopyStopBtn" class="btn btn-outline btn-sm hidden">⏹ Dừng hẳn</button>
+              <button type="button" id="driveCopyClearLogBtn" class="btn btn-outline btn-sm">Xóa log</button>
+            </div>
+          </div>
+
+          <div id="driveCopyStatusText" class="ai-hint" style="margin:2px 0 0;font-weight:700;color:var(--accent);">
+            Sẵn sàng. Dán link Shared Drive nguồn và link thư mục Drive đích để bắt đầu.
+          </div>
+
+          <div class="drive-copy-progress-track">
+            <div id="driveCopyBarFill" class="drive-copy-progress-fill"></div>
+          </div>
+
+          <div class="drive-copy-stats">
+            <div class="drive-copy-stat">
+              <span>Đã sao chép</span>
+              <strong id="driveCopyStatCopied">0 file</strong>
+            </div>
+            <div class="drive-copy-stat">
+              <span>Đã bỏ qua (trùng)</span>
+              <strong id="driveCopyStatSkipped">0 file</strong>
+            </div>
+            <div class="drive-copy-stat">
+              <span>Lỗi / Bị khóa</span>
+              <strong id="driveCopyStatErrors">0 file</strong>
+            </div>
+            <div class="drive-copy-stat">
+              <span>Dung lượng</span>
+              <strong id="driveCopyStatSize">0.00 MB</strong>
+            </div>
+          </div>
+
+          <div id="driveCopyLogBox" class="drive-copy-log" aria-live="polite">Chưa có nhật ký sao chép.</div>
         </div>
       </div>
     </div>

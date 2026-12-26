@@ -6,6 +6,7 @@ window.CalendarApi = (function () {
   let userPicture = localStorage.getItem("dhp_gcal_pic") || "";
   let userProfile = { birthday: "", phone: "", gender: "", bio: "" };
   let expiresAtMs = Number(localStorage.getItem("dhp_gcal_exp") || "0") || 0;
+  let hasDriveScope = localStorage.getItem("dhp_gcal_drive") === "1";
   let refreshTimer = null;
   let ongoingRefreshPromise = null;
 
@@ -25,6 +26,9 @@ window.CalendarApi = (function () {
 
       if (expiresAtMs) localStorage.setItem("dhp_gcal_exp", String(expiresAtMs));
       else localStorage.removeItem("dhp_gcal_exp");
+
+      if (hasDriveScope) localStorage.setItem("dhp_gcal_drive", "1");
+      else localStorage.removeItem("dhp_gcal_drive");
     } catch {}
   }
 
@@ -37,6 +41,7 @@ window.CalendarApi = (function () {
       userPicture,
       userProfile,
       expiresAtMs,
+      hasDriveScope,
       isLoggedIn: Boolean(accessToken || (sessionId && expiresAtMs > Date.now()))
     };
   }
@@ -88,8 +93,10 @@ window.CalendarApi = (function () {
           userPicture = data.picture || userPicture || "";
           if (data.profile) userProfile = { ...userProfile, ...data.profile };
           expiresAtMs = Number(data.expiresAtMs) || 0;
+          hasDriveScope = Boolean(data.hasDriveScope);
           persistCache();
           if (typeof onStateChange === "function") onStateChange(true);
+          window.dispatchEvent(new CustomEvent("dhp:auth-updated", { detail: getAuthState() }));
           scheduleAutoRefresh(data.expiresIn || 3600, onStateChange);
           return accessToken;
         }
@@ -103,6 +110,7 @@ window.CalendarApi = (function () {
         if (TERMINAL_AUTH_REASONS.has(data.reason) || (data.reason === "session_not_found" && retryCount >= 2)) {
           clearAuth();
           if (typeof onStateChange === "function") onStateChange(false);
+          window.dispatchEvent(new CustomEvent("dhp:auth-updated", { detail: getAuthState() }));
         }
       } catch {}
       return null;
@@ -124,6 +132,7 @@ window.CalendarApi = (function () {
     userPicture = "";
     userProfile = { birthday: "", phone: "", gender: "", bio: "" };
     expiresAtMs = 0;
+    hasDriveScope = false;
     persistCache();
   }
 
@@ -131,9 +140,20 @@ window.CalendarApi = (function () {
     window.location.assign(`/api/auth/google/start?remember60=${remember60 ? "1" : "0"}`);
   }
 
+  function loginWithDrive(remember60 = true, returnToolCat = "drive") {
+    const qs = new URLSearchParams({
+      remember60: remember60 ? "1" : "0",
+      extra: "drive",
+      return_tab: "tools",
+      return_tool_cat: returnToolCat || "drive"
+    });
+    window.location.assign(`/api/auth/google/start?${qs.toString()}`);
+  }
+
   async function logout() {
     const oldSid = sessionId;
     clearAuth();
+    window.dispatchEvent(new CustomEvent("dhp:auth-updated", { detail: getAuthState() }));
     try {
       await fetch("/api/auth/logout", {
         method: "POST",
@@ -154,16 +174,33 @@ window.CalendarApi = (function () {
         userName = hashParams.get("gcal_name") || "";
         userPicture = hashParams.get("gcal_pic") || "";
         expiresAtMs = Number(hashParams.get("gcal_exp") || "0") || 0;
+        hasDriveScope = hashParams.get("gcal_drive") === "1";
         persistCache();
       }
     }
 
     const params = new URLSearchParams(window.location.search);
+    const returnTab = params.get("tab");
+    const returnToolCat = params.get("tool_cat");
+    if (returnTab) {
+      try {
+        sessionStorage.setItem("dhp_pending_tab", returnTab);
+        if (returnToolCat) sessionStorage.setItem("dhp_pending_tool_cat", returnToolCat);
+      } catch {}
+    }
+
     if (params.get("gcal_ok") === "1") {
-      window.history.replaceState({}, "", window.location.pathname);
-      if (notify) notify(`Xin chào ${userName || userEmail || "bạn"}! Đã kết nối Google.`);
+      const isDriveOk = params.get("drive_ok") === "1";
+      window.history.replaceState({}, "", window.location.pathname + (returnTab ? `#${returnTab}` : ""));
+      if (notify) {
+        notify(
+          isDriveOk
+            ? `Đã cấp quyền Google Drive cho ${userName || userEmail || "bạn"}! Bạn có thể bắt đầu sao chép ngay.`
+            : `Xin chào ${userName || userEmail || "bạn"}! Đã kết nối Google.`
+        );
+      }
     } else if (params.get("gcal_error")) {
-      window.history.replaceState({}, "", window.location.pathname);
+      window.history.replaceState({}, "", window.location.pathname + (returnTab ? `#${returnTab}` : ""));
       if (notify) notify("Đăng nhập Google không thành công: " + params.get("gcal_error"));
     }
   }
@@ -240,6 +277,7 @@ window.CalendarApi = (function () {
     setUserProfile,
     refreshSession,
     login,
+    loginWithDrive,
     logout,
     handleRedirectParams,
     googleApiFetch,

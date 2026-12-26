@@ -2,6 +2,7 @@ import { corsPreflight, jsonRes, parseCookies, randomId } from "../shared/http.j
 import { SESSION_COOKIE_NAME, extractSessionId, resolveUserSession } from "../shared/session.js";
 
 const GOOGLE_CLIENT_ID = "645926964017-6hqgk9jf1umh6qu1tc6vu0ec5c233pta.apps.googleusercontent.com";
+const DRIVE_FULL_SCOPE = "https://www.googleapis.com/auth/drive";
 const CALENDAR_SCOPES = [
   "https://www.googleapis.com/auth/calendar.events",
   "https://www.googleapis.com/auth/tasks",
@@ -10,6 +11,12 @@ const CALENDAR_SCOPES = [
   "https://www.googleapis.com/auth/userinfo.profile"
 ].join(" ");
 const SIXTY_DAYS_SEC = 60 * 24 * 60 * 60;
+
+function hasFullDriveAccess(scopeStr = "") {
+  return String(scopeStr || "")
+    .split(/\s+/)
+    .includes(DRIVE_FULL_SCOPE);
+}
 
 function escapeHtml(str = "") {
   return String(str)
@@ -58,15 +65,27 @@ export async function handleAuthRoutes(pathname, request, env, url) {
 
   if (pathname === "/api/auth/google/start") {
     const remember60 = url.searchParams.get("remember60") !== "0";
+    const extraDrive = url.searchParams.get("extra") === "drive";
+    const returnTab = (url.searchParams.get("return_tab") || "").replace(/[^a-z0-9_-]/gi, "").slice(0, 32);
+    const returnToolCat = (url.searchParams.get("return_tool_cat") || "").replace(/[^a-z0-9_-]/gi, "").slice(0, 32);
+
     const statePayload = btoa(
-      JSON.stringify({ nonce: randomId(12), remember60, ts: Date.now() })
+      JSON.stringify({
+        nonce: randomId(12),
+        remember60,
+        extraDrive,
+        returnTab,
+        returnToolCat,
+        ts: Date.now()
+      })
     );
 
+    const requestedScopes = extraDrive ? `${CALENDAR_SCOPES} ${DRIVE_FULL_SCOPE}` : CALENDAR_SCOPES;
     const authUrl = new URL("https://accounts.google.com/o/oauth2/v2/auth");
     authUrl.searchParams.set("client_id", GOOGLE_CLIENT_ID);
     authUrl.searchParams.set("redirect_uri", redirectUri);
     authUrl.searchParams.set("response_type", "code");
-    authUrl.searchParams.set("scope", CALENDAR_SCOPES);
+    authUrl.searchParams.set("scope", requestedScopes);
     authUrl.searchParams.set("access_type", "offline");
     authUrl.searchParams.set("prompt", "consent");
     authUrl.searchParams.set("include_granted_scopes", "true");
@@ -80,15 +99,24 @@ export async function handleAuthRoutes(pathname, request, env, url) {
     const error = url.searchParams.get("error");
     const stateRaw = url.searchParams.get("state") || "";
 
-    if (error || !code) {
-      return Response.redirect(`${url.origin}/?gcal_error=${encodeURIComponent(error || "missing_code")}`, 302);
-    }
-
     let remember60 = true;
+    let extraDrive = false;
+    let returnTab = "";
+    let returnToolCat = "";
     try {
       const parsedState = JSON.parse(atob(stateRaw));
       remember60 = Boolean(parsedState?.remember60);
+      extraDrive = Boolean(parsedState?.extraDrive);
+      returnTab = String(parsedState?.returnTab || "").replace(/[^a-z0-9_-]/gi, "").slice(0, 32);
+      returnToolCat = String(parsedState?.returnToolCat || "").replace(/[^a-z0-9_-]/gi, "").slice(0, 32);
     } catch {}
+
+    if (error || !code) {
+      const errParams = new URLSearchParams({ gcal_error: error || "missing_code" });
+      if (returnTab) errParams.set("tab", returnTab);
+      if (returnToolCat) errParams.set("tool_cat", returnToolCat);
+      return Response.redirect(`${url.origin}/?${errParams.toString()}`, 302);
+    }
 
     if (!env.GOOGLE_CLIENT_SECRET) {
       return new Response("Thiếu biến bí mật GOOGLE_CLIENT_SECRET trên Cloudflare Worker.", { status: 500 });
@@ -119,11 +147,23 @@ export async function handleAuthRoutes(pathname, request, env, url) {
       );
     }
 
+    let fallbackRefreshToken = null;
+    const prevSid = extractSessionId(request);
+    if (!tokenData.refresh_token && prevSid && env.AUTH_SESSIONS) {
+      try {
+        const prevRaw = await env.AUTH_SESSIONS.get(`sess:${prevSid}`);
+        if (prevRaw) fallbackRefreshToken = JSON.parse(prevRaw)?.refreshToken || null;
+      } catch {}
+    }
+
     const profile = (await fetchGoogleUserInfo(tokenData.access_token)) || {
       email: "",
       name: "",
       picture: ""
     };
+
+    const grantedScopes = String(tokenData.scope || "");
+    const hasDriveScope = hasFullDriveAccess(grantedScopes);
 
     const maxAgeSec = remember60 ? SIXTY_DAYS_SEC : 24 * 60 * 60;
     const expiresAtMs = Date.now() + maxAgeSec * 1000;
@@ -131,9 +171,11 @@ export async function handleAuthRoutes(pathname, request, env, url) {
     const sessionId = randomId(24);
 
     const sessionRecord = {
-      refreshToken: tokenData.refresh_token || null,
+      refreshToken: tokenData.refresh_token || fallbackRefreshToken || null,
       accessToken: tokenData.access_token,
       accessExpiresAt: Date.now() + expiresIn * 1000,
+      scope: grantedScopes,
+      hasDriveScope,
       email: profile.email,
       name: profile.name,
       picture: profile.picture,
@@ -152,13 +194,19 @@ export async function handleAuthRoutes(pathname, request, env, url) {
       gcal_email: profile.email,
       gcal_name: profile.name,
       gcal_pic: profile.picture,
-      gcal_exp: String(expiresAtMs)
+      gcal_exp: String(expiresAtMs),
+      gcal_drive: hasDriveScope ? "1" : "0"
     });
+
+    const redirectQuery = new URLSearchParams({ gcal_ok: "1" });
+    if (returnTab) redirectQuery.set("tab", returnTab);
+    if (returnToolCat) redirectQuery.set("tool_cat", returnToolCat);
+    if (extraDrive && hasDriveScope) redirectQuery.set("drive_ok", "1");
 
     return new Response(null, {
       status: 302,
       headers: {
-        Location: `${url.origin}/?gcal_ok=1#${hashParams.toString()}`,
+        Location: `${url.origin}/?${redirectQuery.toString()}#${hashParams.toString()}`,
         "Cache-Control": "no-store",
         "Set-Cookie": buildSessionCookie(sessionId, maxAgeSec, remember60, isProdDomain)
       }
@@ -218,6 +266,10 @@ export async function handleAuthRoutes(pathname, request, env, url) {
       sess.accessToken = refreshed.access_token;
       sess.accessExpiresAt = Date.now() + newExpiresIn * 1000;
       if (refreshed.refresh_token) sess.refreshToken = refreshed.refresh_token;
+      if (refreshed.scope) {
+        sess.scope = refreshed.scope;
+        sess.hasDriveScope = hasFullDriveAccess(refreshed.scope);
+      }
       needSaveSession = true;
     }
 
@@ -245,6 +297,8 @@ export async function handleAuthRoutes(pathname, request, env, url) {
       } catch {}
     }
 
+    const hasDriveScope = Boolean(sess.hasDriveScope || hasFullDriveAccess(sess.scope));
+
     return jsonRes(
       {
         authenticated: true,
@@ -255,6 +309,7 @@ export async function handleAuthRoutes(pathname, request, env, url) {
         picture: sess.picture || "",
         remember60: Boolean(sess.remember60),
         expiresAtMs: sess.expiresAtMs,
+        hasDriveScope,
         profile: extraProfile
       },
       200,
