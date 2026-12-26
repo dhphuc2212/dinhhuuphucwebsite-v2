@@ -1,281 +1,312 @@
 (function () {
   const STORAGE_KEY = "dhp_lang_mode";
+  const CACHE_STORAGE_KEY = "dhp_gtrans_en_cache_v1";
+  const MAX_CACHE_ENTRIES = 1500;
+  const BATCH_SIZE = 45;
+  const FLUSH_DEBOUNCE_MS = 65;
+  const RETRY_COOLDOWN_MS = 30000;
 
-  const PHRASE_PAIRS = [
-    // Header & Footer
-    ["Cá nhân", "Profile"],
-    ["Công việc", "Work"],
-    ["Công cụ", "Tools"],
-    ["05 / Bộ công cụ tiện ích", "05 / Utility Toolbox"],
-    ["Giao diện", "Theme"],
-    ["Đăng nhập Google", "Sign in with Google"],
-    ["Liên hệ Zalo", "Contact Zalo"],
-    ["Nhắn tin qua Zalo", "Message on Zalo"],
-    ["Điều hướng", "Navigation"],
-    ["Kết nối nhanh", "Quick Links"],
-    ["01 / Thông tin cá nhân", "01 / Personal Profile"],
-    ["02 / Công việc hiện tại", "02 / Current Work"],
-    ["03 / Mini Game giải trí", "03 / Mini Game Playground"],
-    ["04 / Second Brain (Kho tri thức AI)", "04 / Second Brain (AI Knowledge Base)"],
-    ["Góc thư giãn bất ngờ", "Surprise Break"],
-    ["Tích hợp trợ lý AI sắp xếp lịch làm việc theo tài khoản Google.", "Integrated AI assistant for scheduling work with your Google account."],
-    ["Đang tải không gian cá nhân...", "Loading personal workspace..."],
-    ["CẢNH BÁO TÒ MÒ", "CURIOSITY ALERT"],
-    ["Bị bắt quả tang rồi nhé!", "Caught you!"],
-    ["Làm gì có ảnh nóng nào ở đây đâu! Quay lại trò chuyện với AI hoặc chơi thử ván Cờ Caro, Rắn săn mồi nhé.", "There are no spicy photos here! Head back to chat with AI or play a round of Caro or Snake."],
-    ["Đã hiểu, quay lại", "Got it, go back"],
-    ["Mở menu điều hướng", "Open navigation menu"],
-
-    // Tab 05: Workspace Tools
-    ["05 / BỘ CÔNG CỤ VĂN PHÒNG & TIỆN ÍCH", "05 / OFFICE & UTILITY TOOLBOX"],
-    ["Workspace Tools — Xử lý trực tiếp trên trình duyệt", "Workspace Tools — Browser-Local Processing"],
-    ["Zero-upload: file PDF, ảnh, bảng tính và dữ liệu của bạn được xử lý cục bộ ngay trên trình duyệt.", "Zero-upload: PDFs, images, spreadsheets, and data are processed locally in your browser."],
-    ["3. File, Bảng & Font", "3. Files, Sheets & Fonts"],
-    ["5. Ảnh & ZIP", "5. Images & ZIP"],
-    ["Gộp & Sắp xếp file PDF", "Merge & Reorder PDFs"],
-    ["Tách / Xóa trang theo dải số", "Split / Delete Pages by Range"],
-    ["Xoay trang PDF", "Rotate PDF Pages"],
-    ["Cắt lề trang PDF (Crop)", "Crop PDF Margins"],
-    ["Đánh số trang & Watermark", "Page Numbers & Watermark"],
-    ["Ghép nhiều ảnh → 1 file PDF", "Images → Single PDF"],
-
-    // Tab 01: Cá nhân, Chat AI & Google Calendar
-    ["01 / GIỚI THIỆU CÁ NHÂN", "01 / PERSONAL INTRO"],
-    ["Xin chào, tôi là Đinh Hữu Phúc.", "Hi, I'm Dinh Huu Phuc."],
-    ["Đơn giản, thực tế và tối ưu hiệu suất.", "Simple, practical, and built for high performance."],
-    ["Chào mừng bạn ghé thăm góc cá nhân của tôi tại dinhhuuphuc.com. Đây là nơi lưu giữ thông tin liên hệ trực tiếp, trợ lý AI hỗ trợ sắp xếp lịch trình hằng ngày và một vài trò chơi nhỏ để thư giãn sau giờ làm việc.", "Welcome to my personal corner at dinhhuuphuc.com. Here you can find direct contact info, an AI assistant for daily scheduling, and a few mini games to unwind after work."],
-    ["Khu vực", "Location"],
-    ["Email liên hệ", "Contact Email"],
-    ["Công việc hiện tại", "Current Role"],
-    ["Xem tại Tab Công việc →", "View in Work Tab →"],
-    ["Sẵn sàng kết nối", "Open to Connect"],
-    ["Thương mại & Phân phối", "Commerce & Distribution"],
-    ["Tối ưu vận hành", "Operations Optimization"],
-    ["Trợ lý AI & Lịch trình", "AI Assistant & Schedule"],
-    ["Bấm vào để xem ảnh nóng", "Click for spicy photos"],
-    ["02 / TRỢ LÝ AI GEMINI & ĐẶT LỊCH NHANH", "02 / GEMINI AI ASSISTANT & QUICK SCHEDULER"],
-    ["Trò chuyện & Sắp xếp lịch làm việc", "Chat & Work Scheduling"],
-    ["Gõ tự nhiên lịch trình của bạn (ví dụ: \"Hôm nay 19:00 họp kế hoạch, 21:00 kiểm tra công việc\") — AI sẽ tự bóc tách giờ để bạn lưu thẳng vào Google Calendar hoặc Google Tasks.", "Type your schedule naturally (e.g., \"Today 19:00 planning meeting, 21:00 work review\") — AI will extract the time so you can save directly to Google Calendar or Google Tasks."],
-    ["+ Cuộc trò chuyện mới", "+ New Chat"],
-    ["Tất cả", "All"],
-    ["Lọc ghim", "Pinned"],
-    ["Lịch sử", "History"],
-    ["Đặt lịch", "Schedule"],
-    ["Đồng bộ Google", "Google Sync"],
-    ["+ Đồng bộ lại", "+ Re-sync"],
-    ["Trợ lý AI", "AI Assistant"],
-    ["Bạn", "You"],
-    ["Gửi →", "Send →"],
-    ["03 / LỊCH LÀM VIỆC GOOGLE CALENDAR & TASKS", "03 / GOOGLE CALENDAR & TASKS SCHEDULE"],
-    ["Lịch trình cá nhân hóa theo tài khoản đăng nhập", "Personalized schedule by signed-in account"],
-    ["Mỗi tài khoản Google đăng nhập sẽ hiển thị đúng dữ liệu lịch và Task riêng của tài khoản đó.", "Each signed-in Google account displays its own schedule and Tasks data."],
-    ["Làm mới lịch", "Refresh"],
-    ["Đăng xuất", "Sign out"],
-    ["← Hôm qua", "← Yesterday"],
-    ["Ngày mai →", "Tomorrow →"],
-    ["Ẩn ngày lễ & sinh nhật", "Hide holidays & birthdays"],
-    ["+ Thêm lịch", "+ Add Event"],
-    ["+ Thêm lịch thủ công", "+ Add Manual Event"],
-    ["+ Nhắn AI để lên lịch", "+ Ask AI to Schedule"],
-    ["Tôi là trợ lý AI. Bạn có thể hỏi thông tin hoặc nhắn trực tiếp để thêm, sửa, xóa và hoàn thành lịch làm việc trên Google Calendar.", "I am your AI assistant. Ask questions or message directly to add, edit, delete, and complete Google Calendar events."],
-
-    // Tab 02: Công việc (Gạo Ông Du)
-    ["02 / CÔNG VIỆC HIỆN TẠI", "02 / CURRENT WORK"],
-    ["Thương hiệu Gạo Ông Du", "Gạo Ông Du Brand"],
-    ["Đơn vị chủ quản: Công ty CP Nông nghiệp Gạo Hữu cơ TD Sóc Trăng", "Operated by TD Soc Trang Organic Rice Agriculture JSC"],
-    ["Phụ trách phát triển mảng thương mại, mở rộng hệ thống phân phối, đại lý và điều phối chuỗi cung ứng cho các dòng sản phẩm gạo đặc sản Sóc Trăng mang thương hiệu Gạo Ông Du.", "Responsible for commercial growth, expanding distribution channels and dealers, and coordinating supply chain operations for Soc Trang specialty rice under the Gạo Ông Du brand."],
-    ["Truy cập gaoongdu.vn →", "Visit gaoongdu.vn →"],
-    ["Liên hệ hợp tác qua Zalo →", "Partner via Zalo →"],
-    ["Kênh Phân Phối & Đại Lý", "Distribution & Dealers"],
-    ["Xây dựng mạng lưới điểm bán, nhà phân phối và đối tác bán lẻ trên toàn quốc.", "Building a nationwide network of retail points, distributors, and retail partners."],
-    ["Kho Vận & Logistics", "Warehouse & Logistics"],
-    ["Điều phối hàng hóa liên vùng từ vùng nguyên liệu Sóc Trăng đến TP.HCM và Hà Nội.", "Coordinating inter-regional shipments from Soc Trang raw material zones to HCMC and Hanoi."],
-    ["Chuẩn Hóa Quy Trình", "Process Standardization"],
-    ["Ứng dụng công cụ số trong quản lý đơn hàng, tồn kho và chăm sóc khách hàng.", "Applying digital tools in order management, inventory control, and customer care."],
-    ["VIDEO GIỚI THIỆU", "INTRO VIDEO"],
-    ["Câu chuyện & Vùng nguyên liệu Gạo Ông Du", "Gạo Ông Du Story & Sourcing"],
-    ["Mở trên YouTube →", "Open on YouTube →"],
-    ["Xem trên YouTube", "Watch on YouTube"],
-    ["BẢNG GIÁ SẢN PHẨM", "PRODUCT PRICE LIST"],
-    ["Danh mục & Đơn giá bán người tiêu dùng (NTD)", "Product Catalog & Retail Price List (VND)"],
-    ["STT", "#"],
-    ["Tên Sản Phẩm", "Product Name"],
-    ["Trọng lượng đóng gói (KG)", "Pack Weight (KG)"],
-    ["Đơn giá (giá bán NTD)", "Unit Price (Retail VND)"],
-    ["Đặt hàng", "Order"],
-
-    // Tab 03: Mini Game (Caro, Chess, Snake, Sudoku)
-    ["03 / GÓC GIẢI TRÍ", "03 / PLAYGROUND"],
-    ["Mini Game thư giãn", "Relaxing Mini Game"],
-    ["Cờ Caro", "Caro"],
-    ["Cờ Vua", "Chess"],
-    ["Rắn săn mồi", "Snake"],
-    ["Đấu với Máy (AI)", "Play vs AI"],
-    ["2 Người chơi cùng máy", "2 Players (Local)"],
-    ["Dễ", "Easy"],
-    ["Trung bình", "Medium"],
-    ["Khó", "Hard"],
-    ["Siêu khó", "Extreme"],
-    ["Đi lại", "Undo"],
-    ["Ván mới", "New Game"],
-    ["Điền số 1–9 không trùng hàng, cột, ô 3x3", "Fill 1–9 without duplicates in row, column, or 3x3 box"],
-    ["Gợi ý 1 ô", "Hint 1 Cell"],
-    ["Kiểm tra", "Check"],
-    ["Xóa", "Clear"],
-    ["Lượt của bạn (X)", "Your Turn (X)"],
-    ["Lượt của bạn (Trắng)", "Your Turn (White)"],
-    ["Lượt của X", "X's Turn"],
-    ["Lượt của O", "O's Turn"],
-    ["Lượt bên Trắng", "White's Turn"],
-    ["Lượt bên Đen", "Black's Turn"],
-    ["⚠️ Đang bị chiếu! ", "⚠️ In Check! "],
-    ["🤝 Hòa cờ (Hết nước đi hợp lệ).", "🤝 Stalemate (No legal moves left)."],
-    ["Phong cấp Tốt thành quân gì? Nhập q (Hậu), r (Xe), b (Tượng) hoặc n (Mã):", "Promote Pawn to? Enter q (Queen), r (Rook), b (Bishop), or n (Knight):"],
-
-    // Tab 04: Second Brain
-    ["Quăng link YouTube/Facebook, bài viết hay ghi chú để AI tự tóm tắt & lưu riêng theo tài khoản Google của bạn.", "Drop YouTube/Facebook links, articles, or notes so AI can summarize and save them privately under your Google account."],
-    ["Đang kiểm tra tài khoản...", "Checking account..."],
-    ["1. Nạp kiến thức mới (Training)", "1. Add New Knowledge (Training)"],
-    ["Chat / Quăng link", "Chat / Drop Link"],
-    ["Form chi tiết", "Detailed Form"],
-    ["AI tự bóc tiêu đề, tóm tắt ý chính & gắn từ khóa.", "AI auto-extracts titles, summarizes key points, and tags keywords."],
-    ["Gửi AI nạp ngay", "Send to AI Now"],
-    ["2. Hỏi đáp từ Bộ Não Thứ 2", "2. Ask Your Second Brain"],
-    ["Hỏi lại bất cứ kiến thức, video hay bài viết nào bạn đã nạp bên trái.", "Ask about any knowledge, video, or article you added on the left."],
-    ["Làm mới chat", "Reset Chat"],
-    ["Chào bạn! Bạn có thể quăng link hoặc nội dung ở khung bên trái để tôi học, sau đó hỏi tôi bất kỳ điều gì từ kho tri thức của bạn tại đây.", "Hi! Drop a link or content in the left panel for me to learn, then ask me anything from your knowledge base here."],
-    ["Hỏi AI →", "Ask AI →"]
-  ];
-
-  const DIFF_EN = {
+  // Bản dịch nhanh cho nhãn ngắn, Mini Game & tên riêng để đổi tức thì 0ms (phần còn lại tự động qua Google Dịch)
+  const SEED_VI_TO_EN = {
+    "Cá nhân": "Profile",
+    "Công việc": "Work",
+    "Công cụ": "Tools",
+    "Giao diện": "Theme",
+    "Ngôn ngữ": "Language",
+    "Cờ Caro": "Caro",
+    "⭕❌ Cờ Caro": "⭕❌ Caro",
+    "Cờ Vua": "Chess",
+    "♟️ Cờ Vua": "♟️ Chess",
+    "Rắn săn mồi": "Snake",
+    "🐍 Rắn săn mồi": "🐍 Snake",
+    "Đấu với Máy (AI)": "Play vs AI",
+    "2 Người chơi cùng máy": "2 Players (Local)",
     "Dễ": "Easy",
     "Trung bình": "Medium",
     "Khó": "Hard",
     "Siêu khó": "Extreme",
-    "Easy": "Easy",
-    "Medium": "Medium",
-    "Hard": "Hard",
-    "Extreme": "Extreme"
+    "Đi lại": "Undo",
+    "Ván mới": "New Game",
+    "Tạm dừng": "Pause",
+    "Tiếp tục": "Resume",
+    "STT": "#",
+    "Đinh Hữu Phúc": "Dinh Huu Phuc",
+    "Đinh Hữu Phúc.": "Dinh Huu Phuc.",
+    "Đinh Hữu Phúc — Profile": "Dinh Huu Phuc — Profile",
+    "© 2026 Đinh Hữu Phúc.": "© 2026 Dinh Huu Phuc.",
+    "Gạo Ông Du": "Gao Ong Du"
   };
 
-  const viToEn = new Map();
-  const enToVi = new Map();
-  const originalTextMap = new WeakMap();
-  const originalAttrMap = new WeakMap();
+  // Các token kỹ thuật / thương hiệu không cần gửi dịch
+  const SKIP_EXACT = new Set([
+    "DHP", "VI", "EN", "OK", "X", "O", "AI", "API", "QR", "2FA", "TOTP", "PDF",
+    "PNG", "JPG", "JPEG", "WebP", "CSV", "XLSX", "DOC", "DOCX", "TXT", "ZIP", "JSON",
+    "ST25", "CFR", "URL", "EXIF", "OTP", "UTF-8", "VNI", "TCVN3", "Unicode",
+    "Facebook", "Instagram", "YouTube", "Google", "Zalo", "Gemini Pro",
+    "Mini Game", "Second Brain", "Sudoku 9x9", "Notepad Online", "Copy",
+    "mm", "cm", "dm", "m", "km", "in", "ft", "g", "kg", "t", "lb", "oz", "inch", "foot"
+  ]);
 
-  for (const [vi, en] of PHRASE_PAIRS) {
-    if (!viToEn.has(vi)) viToEn.set(vi, en);
-    if (!enToVi.has(en)) enToVi.set(en, vi);
+  const SKIP_TAGS = new Set([
+    "SCRIPT", "STYLE", "NOSCRIPT", "TEXTAREA", "INPUT", "CODE", "PRE", "SVG", "PATH"
+  ]);
+
+  const SKIP_SELECTOR = [
+    ".notranslate",
+    "[translate='no']",
+    "#typewriterText",
+    "#dhpLangMenuWrap",
+    ".mobile-drawer-lang-btns",
+    ".brand-mark",
+    ".totp-code-big",
+    ".caro-cell",
+    ".chess-cell",
+    ".sudoku-cell",
+    ".diff-output-box",
+    "#dhpNpSlugInput",
+    "#dhpNpTitle",
+    "#dhpNpContent",
+    "#loggedUserEmail",
+    ".dhp-dd-email",
+    ".mobile-acc-email",
+    "#toastNotice"
+  ].join(",");
+
+  const originalTextMap = new WeakMap();
+  const lastAppliedTextMap = new WeakMap();
+  const originalAttrMap = new WeakMap();
+  const lastAppliedAttrMap = new WeakMap();
+  const failedAtMap = new Map();
+  const inFlightMap = new Map();
+
+  let originalDocTitle = document.title || "";
+  let isApplying = false;
+  let flushTimer = null;
+  let mutationTimer = null;
+  const pendingRoots = new Set();
+  const pendingTargets = new Map(); // trimmedVi -> Set<targetDescriptor>
+
+  function loadCache() {
+    const map = new Map(Object.entries(SEED_VI_TO_EN));
+    try {
+      const raw = localStorage.getItem(CACHE_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === "object") {
+          for (const [k, v] of Object.entries(parsed)) {
+            if (typeof k === "string" && typeof v === "string" && k && v && !Object.prototype.hasOwnProperty.call(SEED_VI_TO_EN, k)) {
+              map.set(k, v);
+            }
+          }
+        }
+      }
+    } catch {}
+    return map;
+  }
+
+  const enCache = loadCache();
+  let cacheSaveTimer = null;
+
+  function scheduleSaveCache() {
+    if (cacheSaveTimer) clearTimeout(cacheSaveTimer);
+    cacheSaveTimer = setTimeout(() => {
+      try {
+        const entries = Array.from(enCache.entries()).filter(
+          ([k]) => !Object.prototype.hasOwnProperty.call(SEED_VI_TO_EN, k)
+        );
+        const trimmed = entries.slice(-MAX_CACHE_ENTRIES);
+        localStorage.setItem(CACHE_STORAGE_KEY, JSON.stringify(Object.fromEntries(trimmed)));
+      } catch {}
+    }, 500);
   }
 
   function getLang() {
     try {
-      const val = localStorage.getItem(STORAGE_KEY) || "vi";
-      return val === "en" ? "en" : "vi";
+      return localStorage.getItem(STORAGE_KEY) === "en" ? "en" : "vi";
     } catch {
       return "vi";
     }
   }
 
-  function mapDifficultyToEn(rawDiff) {
-    const clean = String(rawDiff || "").trim();
-    if (!clean || clean.toLowerCase() === "null" || clean.toLowerCase() === "undefined") {
-      return "Medium";
-    }
-    return DIFF_EN[clean] || viToEn.get(clean) || clean;
+  function shouldTranslate(trimmed) {
+    if (!trimmed) return false;
+    if (SKIP_EXACT.has(trimmed)) return false;
+    // Bỏ qua chuỗi không chứa chữ cái (chỉ số, ký hiệu, emoji, giờ, ngày)
+    if (!/\p{L}/u.test(trimmed)) return false;
+    // Bỏ qua email, URL, đường dẫn, tên miền đơn lẻ
+    if (/^https?:\/\/\S+$/i.test(trimmed)) return false;
+    if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) return false;
+    if (/^[a-z0-9.-]+\.(com|vn|net|org|io)(\/\S*)?$/i.test(trimmed)) return false;
+    // Bỏ qua chuỗi có quá 1200 ký tự
+    if (trimmed.length > 1200) return false;
+    // Chuỗi đơn 1 ký tự ASCII không dấu (như "X", "O", "i")
+    if (trimmed.length === 1 && /^[A-Za-z]$/.test(trimmed)) return false;
+    return true;
   }
 
-  function translateDynamicText(text) {
-    let m;
-    if ((m = text.match(/^Kho đã lưu\s*\((\d+)\)$/i))) {
-      return `Saved Library (${m[1]})`;
-    }
-    if ((m = text.match(/^Lượt của bạn \(X\)\s*[•·-]\s*Máy:\s*(.+)$/i))) {
-      return `Your Turn (X) • AI: ${mapDifficultyToEn(m[1])}`;
-    }
-    if ((m = text.match(/^Your Turn \(X\)\s*[•·-]\s*AI:\s*(.+)$/i))) {
-      return `Your Turn (X) • AI: ${mapDifficultyToEn(m[1])}`;
-    }
-    if ((m = text.match(/^Máy\s*\((.+)\)\s*đang tính nước\s*\(O\)\.\.\.$/i))) {
-      return `AI (${mapDifficultyToEn(m[1])}) is thinking (O)...`;
-    }
-    if ((m = text.match(/^🎉\s*Bạn\s*\(X\)\s*đã thắng Máy\s*\((.+)\)!\s*$/i))) {
-      return `🎉 You (X) beat AI (${mapDifficultyToEn(m[1])})!`;
-    }
-    if ((m = text.match(/^🤖\s*Máy\s*\((.+)\)\s*đã thắng\s*\(O\)!\s*$/i))) {
-      return `🤖 AI (${mapDifficultyToEn(m[1])}) won (O)!`;
-    }
-    if ((m = text.match(/^🎉\s*Người chơi\s*(.+)\s*chiến thắng!\s*$/i))) {
-      return `🎉 Player ${m[1].trim()} wins!`;
-    }
-    if ((m = text.match(/^(⚠️\s*Đang bị chiếu!\s*)?Lượt của bạn\s*\(Trắng\)\s*[•·-]\s*Máy:\s*(.+)$/i))) {
-      return `${m[1] ? "⚠️ In Check! " : ""}Your Turn (White) • AI: ${mapDifficultyToEn(m[2])}`;
-    }
-    if ((m = text.match(/^(⚠️\s*Đang bị chiếu!\s*)?Máy\s*\((.+)\)\s*đang tính nước\s*\(Đen\)\.\.\.$/i))) {
-      return `${m[1] ? "⚠️ In Check! " : ""}AI (${mapDifficultyToEn(m[2])}) is thinking (Black)...`;
-    }
-    if ((m = text.match(/^🎉\s*Chiếu hết!\s*Bạn\s*\(Trắng\)\s*thắng Máy\s*\((.+)\)!\s*$/i))) {
-      return `🎉 Checkmate! You (White) beat AI (${mapDifficultyToEn(m[1])})!`;
-    }
-    if ((m = text.match(/^♚\s*Chiếu hết!\s*Máy\s*\((.+)\)\s*thắng\s*\(Đen\)!\s*$/i))) {
-      return `♚ Checkmate! AI (${mapDifficultyToEn(m[1])}) wins (Black)!`;
-    }
-    if ((m = text.match(/^🎉\s*Chiếu hết!\s*Bên\s*(.+)\s*chiến thắng!\s*$/i))) {
-      const sideRaw = m[1].trim();
-      const side = sideRaw === "Trắng" ? "White" : sideRaw === "Đen" ? "Black" : sideRaw;
-      return `🎉 Checkmate! ${side} wins!`;
-    }
-    return null;
+  function splitWhitespace(raw) {
+    const m = String(raw || "").match(/^(\s*)([\s\S]*?)(\s*)$/);
+    return m ? { lead: m[1], core: m[2], trail: m[3] } : { lead: "", core: String(raw || ""), trail: "" };
   }
 
-  function translateString(raw, targetLang) {
-    if (typeof raw !== "string") return raw;
-    const trimmed = raw.trim();
-    if (!trimmed) return raw;
+  function isElementSkipped(el) {
+    if (!el || el.nodeType !== Node.ELEMENT_NODE) return true;
+    if (SKIP_TAGS.has(el.tagName)) return true;
+    if (typeof el.closest === "function" && el.closest(SKIP_SELECTOR)) return true;
+    return false;
+  }
 
-    if (targetLang === "en") {
-      if (viToEn.has(trimmed)) {
-        return raw.replace(trimmed, viToEn.get(trimmed));
+  function applyTarget(target, translatedCore) {
+    isApplying = true;
+    try {
+      if (target.kind === "text") {
+        if (!target.node?.isConnected) return;
+        const nextVal = `${target.lead}${translatedCore}${target.trail}`;
+        if (target.node.nodeValue !== nextVal) {
+          target.node.nodeValue = nextVal;
+        }
+        lastAppliedTextMap.set(target.node, nextVal);
+      } else if (target.kind === "attr") {
+        if (!target.el?.isConnected) return;
+        const nextVal = `${target.lead}${translatedCore}${target.trail}`;
+        if (target.el.getAttribute(target.attr) !== nextVal) {
+          target.el.setAttribute(target.attr, nextVal);
+        }
+        let appliedMap = lastAppliedAttrMap.get(target.el);
+        if (!appliedMap) {
+          appliedMap = {};
+          lastAppliedAttrMap.set(target.el, appliedMap);
+        }
+        appliedMap[target.attr] = nextVal;
+      } else if (target.kind === "title") {
+        document.title = translatedCore;
       }
-      const dyn = translateDynamicText(trimmed);
-      if (dyn) return raw.replace(trimmed, dyn);
+    } finally {
+      isApplying = false;
+    }
+  }
 
-      let out = raw;
-      for (const [vi, en] of PHRASE_PAIRS) {
-        if (vi.length >= 4 && out.includes(vi)) {
-          out = out.split(vi).join(en);
+  function queueTranslation(coreText, target) {
+    if (enCache.has(coreText)) {
+      applyTarget(target, enCache.get(coreText));
+      return;
+    }
+    const lastFail = failedAtMap.get(coreText);
+    if (lastFail && Date.now() - lastFail < RETRY_COOLDOWN_MS) {
+      return;
+    }
+
+    let set = pendingTargets.get(coreText);
+    if (!set) {
+      set = new Set();
+      pendingTargets.set(coreText, set);
+    }
+    set.add(target);
+
+    if (flushTimer) clearTimeout(flushTimer);
+    flushTimer = setTimeout(flushPendingQueue, FLUSH_DEBOUNCE_MS);
+  }
+
+  async function requestBatchFromGoogle(texts) {
+    const res = await fetch("/api/translate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      cache: "no-store",
+      body: JSON.stringify({ texts, from: "vi", to: "en" })
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    if (!data || !data.translations || typeof data.translations !== "object") {
+      throw new Error("Invalid translate response");
+    }
+    return data.translations;
+  }
+
+  async function flushPendingQueue() {
+    flushTimer = null;
+    if (getLang() !== "en" || pendingTargets.size === 0) {
+      pendingTargets.clear();
+      return;
+    }
+
+    // Lấy snapshot các chuỗi chưa đang bay
+    const batchSnapshot = new Map();
+    for (const [text, targets] of pendingTargets.entries()) {
+      if (enCache.has(text)) {
+        const cached = enCache.get(text);
+        targets.forEach((t) => applyTarget(t, cached));
+        pendingTargets.delete(text);
+      } else if (!inFlightMap.has(text)) {
+        batchSnapshot.set(text, new Set(targets));
+        pendingTargets.delete(text);
+      }
+    }
+
+    const keys = Array.from(batchSnapshot.keys());
+    if (keys.length === 0) return;
+
+    for (let i = 0; i < keys.length; i += BATCH_SIZE) {
+      const slice = keys.slice(i, i + BATCH_SIZE);
+      const reqPromise = requestBatchFromGoogle(slice);
+      slice.forEach((k) => inFlightMap.set(k, reqPromise));
+
+      try {
+        const translations = await reqPromise;
+        let cacheUpdated = false;
+
+        for (const orig of slice) {
+          inFlightMap.delete(orig);
+          const translated = typeof translations[orig] === "string" && translations[orig].trim()
+            ? translations[orig].trim()
+            : orig;
+
+          enCache.set(orig, translated);
+          cacheUpdated = true;
+
+          if (getLang() === "en") {
+            batchSnapshot.get(orig)?.forEach((target) => applyTarget(target, translated));
+            // Nếu có thêm target mới gắn vào cùng key trong lúc request đang chạy
+            if (pendingTargets.has(orig)) {
+              pendingTargets.get(orig).forEach((target) => applyTarget(target, translated));
+              pendingTargets.delete(orig);
+            }
+          }
+        }
+
+        if (cacheUpdated) scheduleSaveCache();
+      } catch {
+        const now = Date.now();
+        for (const orig of slice) {
+          inFlightMap.delete(orig);
+          failedAtMap.set(orig, now);
         }
       }
-      return out;
-    } else {
-      if (enToVi.has(trimmed)) {
-        return raw.replace(trimmed, enToVi.get(trimmed));
-      }
-      return raw;
     }
   }
-
-  let isApplying = false;
 
   function applyToDom(root = document.body) {
     if (!root || isApplying) return;
+
+    const lang = getLang();
     isApplying = true;
 
     try {
-      const lang = getLang();
       document.documentElement.setAttribute("lang", lang);
+
+      // Cập nhật document.title
+      if (lang === "en") {
+        if (originalDocTitle && shouldTranslate(originalDocTitle)) {
+          queueTranslation(originalDocTitle, { kind: "title" });
+        }
+      } else if (originalDocTitle && document.title !== originalDocTitle) {
+        document.title = originalDocTitle;
+      }
 
       const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
         acceptNode(node) {
           const parent = node.parentElement;
-          if (!parent) return NodeFilter.FILTER_REJECT;
-          const tag = parent.tagName;
-          if (tag === "SCRIPT" || tag === "STYLE" || tag === "NOSCRIPT" || tag === "TEXTAREA") {
-            return NodeFilter.FILTER_REJECT;
-          }
-          if (!node.nodeValue || !node.nodeValue.trim()) {
-            return NodeFilter.FILTER_SKIP;
-          }
+          if (!parent || isElementSkipped(parent)) return NodeFilter.FILTER_REJECT;
+          if (!node.nodeValue || !node.nodeValue.trim()) return NodeFilter.FILTER_SKIP;
           return NodeFilter.FILTER_ACCEPT;
         }
       });
@@ -289,30 +320,84 @@
       for (const node of textNodes) {
         if (!originalTextMap.has(node)) {
           originalTextMap.set(node, node.nodeValue);
+        } else if (lang === "en") {
+          const prevApplied = lastAppliedTextMap.get(node);
+          const orig = originalTextMap.get(node);
+          if (node.nodeValue !== prevApplied && node.nodeValue !== orig) {
+            originalTextMap.set(node, node.nodeValue);
+            lastAppliedTextMap.delete(node);
+          }
         }
+
         const baseText = originalTextMap.get(node);
-        const nextText = lang === "en" ? translateString(baseText, "en") : baseText;
-        if (node.nodeValue !== nextText) {
-          node.nodeValue = nextText;
+        if (lang === "vi") {
+          if (node.nodeValue !== baseText) {
+            node.nodeValue = baseText;
+          }
+          lastAppliedTextMap.delete(node);
+        } else {
+          const { lead, core, trail } = splitWhitespace(baseText);
+          if (shouldTranslate(core)) {
+            if (enCache.has(core)) {
+              const nextText = `${lead}${enCache.get(core)}${trail}`;
+              if (node.nodeValue !== nextText) node.nodeValue = nextText;
+              lastAppliedTextMap.set(node, nextText);
+            } else {
+              queueTranslation(core, { kind: "text", node, lead, trail });
+            }
+          }
         }
       }
 
-      const attrTargets = root.querySelectorAll("[placeholder], [title], [aria-label]");
+      const attrTargets = [];
+      if (root.nodeType === Node.ELEMENT_NODE && !isElementSkipped(root)) {
+        if (root.hasAttribute("placeholder") || root.hasAttribute("title") || root.hasAttribute("aria-label")) {
+          attrTargets.push(root);
+        }
+      }
+      if (typeof root.querySelectorAll === "function") {
+        root.querySelectorAll("[placeholder], [title], [aria-label]").forEach((el) => {
+          if (!isElementSkipped(el)) attrTargets.push(el);
+        });
+      }
+
       for (const el of attrTargets) {
         for (const attr of ["placeholder", "title", "aria-label"]) {
           if (!el.hasAttribute(attr)) continue;
-          let mapForEl = originalAttrMap.get(el);
-          if (!mapForEl) {
-            mapForEl = {};
-            originalAttrMap.set(el, mapForEl);
+          let origMap = originalAttrMap.get(el);
+          if (!origMap) {
+            origMap = {};
+            originalAttrMap.set(el, origMap);
           }
-          if (!(attr in mapForEl)) {
-            mapForEl[attr] = el.getAttribute(attr);
+          let appliedMap = lastAppliedAttrMap.get(el);
+          if (!appliedMap) {
+            appliedMap = {};
+            lastAppliedAttrMap.set(el, appliedMap);
           }
-          const baseVal = mapForEl[attr];
-          const nextVal = lang === "en" ? translateString(baseVal, "en") : baseVal;
-          if (el.getAttribute(attr) !== nextVal) {
-            el.setAttribute(attr, nextVal);
+
+          const currentAttrVal = el.getAttribute(attr);
+          if (!(attr in origMap)) {
+            origMap[attr] = currentAttrVal;
+          } else if (lang === "en" && currentAttrVal !== appliedMap[attr] && currentAttrVal !== origMap[attr]) {
+            origMap[attr] = currentAttrVal;
+            delete appliedMap[attr];
+          }
+
+          const baseVal = origMap[attr];
+          if (lang === "vi") {
+            if (currentAttrVal !== baseVal) el.setAttribute(attr, baseVal);
+            delete appliedMap[attr];
+          } else {
+            const { lead, core, trail } = splitWhitespace(baseVal);
+            if (shouldTranslate(core)) {
+              if (enCache.has(core)) {
+                const nextVal = `${lead}${enCache.get(core)}${trail}`;
+                if (currentAttrVal !== nextVal) el.setAttribute(attr, nextVal);
+                appliedMap[attr] = nextVal;
+              } else {
+                queueTranslation(core, { kind: "attr", el, attr, lead, trail });
+              }
+            }
           }
         }
       }
@@ -321,9 +406,27 @@
         const active = btn.dataset.langValue === lang;
         btn.classList.toggle("active", active);
         btn.classList.toggle("is-active", active);
+        btn.setAttribute("aria-selected", active ? "true" : "false");
       });
     } finally {
       isApplying = false;
+    }
+  }
+
+  async function translateText(rawText) {
+    const str = String(rawText ?? "");
+    if (getLang() !== "en") return str;
+    const { lead, core, trail } = splitWhitespace(str);
+    if (!shouldTranslate(core)) return str;
+    if (enCache.has(core)) return `${lead}${enCache.get(core)}${trail}`;
+    try {
+      const map = await requestBatchFromGoogle([core]);
+      const out = map[core] || core;
+      enCache.set(core, out);
+      scheduleSaveCache();
+      return `${lead}${out}${trail}`;
+    } catch {
+      return str;
     }
   }
 
@@ -332,10 +435,48 @@
     try {
       localStorage.setItem(STORAGE_KEY, normalized);
     } catch {}
-    applyToDom(document.body);
-    if (showNotice && typeof window.showToast === "function") {
-      window.showToast(normalized === "en" ? "Language: EN" : "Ngôn ngữ: VI");
+    if (normalized === "vi") {
+      pendingTargets.clear();
+      if (flushTimer) {
+        clearTimeout(flushTimer);
+        flushTimer = null;
+      }
     }
+    applyToDom(document.body);
+    window.dispatchEvent(new CustomEvent("dhp:langchange", { detail: { lang: normalized } }));
+    if (showNotice && typeof window.showToast === "function") {
+      window.showToast(
+        normalized === "en" ? "Language: English (Google Translate)" : "Ngôn ngữ: Tiếng Việt",
+        { skipTranslate: true }
+      );
+    }
+  }
+
+  function clearCache() {
+    enCache.clear();
+    Object.entries(SEED_VI_TO_EN).forEach(([k, v]) => enCache.set(k, v));
+    failedAtMap.clear();
+    try {
+      localStorage.removeItem(CACHE_STORAGE_KEY);
+    } catch {}
+  }
+
+  function scheduleMutationScan(node) {
+    if (!node) return;
+    pendingRoots.add(node);
+    if (mutationTimer) clearTimeout(mutationTimer);
+    mutationTimer = setTimeout(() => {
+      mutationTimer = null;
+      if (getLang() !== "en") {
+        pendingRoots.clear();
+        return;
+      }
+      const roots = Array.from(pendingRoots);
+      pendingRoots.clear();
+      for (const r of roots) {
+        if (r.isConnected) applyToDom(r);
+      }
+    }, 35);
   }
 
   const observer = new MutationObserver((mutations) => {
@@ -343,28 +484,21 @@
     for (const m of mutations) {
       if (m.type === "childList" && m.addedNodes.length > 0) {
         for (const added of m.addedNodes) {
-          if (added.nodeType === Node.ELEMENT_NODE) {
-            applyToDom(added);
-          } else if (added.nodeType === Node.TEXT_NODE && added.parentElement) {
-            applyToDom(added.parentElement);
+          if (added.nodeType === Node.ELEMENT_NODE && !isElementSkipped(added)) {
+            scheduleMutationScan(added);
+          } else if (added.nodeType === Node.TEXT_NODE && added.parentElement && !isElementSkipped(added.parentElement)) {
+            scheduleMutationScan(added.parentElement);
           }
         }
-      } else if (m.type === "characterData" && m.target?.parentElement) {
-        applyToDom(m.target.parentElement);
+      } else if (m.type === "characterData" && m.target?.parentElement && !isElementSkipped(m.target.parentElement)) {
+        scheduleMutationScan(m.target.parentElement);
       }
     }
   });
 
-  if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", () => {
-      observer.observe(document.body, {
-        childList: true,
-        subtree: true,
-        characterData: true
-      });
-      applyToDom(document.body);
-    });
-  } else {
+  function startObserver() {
+    originalDocTitle = document.title || originalDocTitle;
+    if (!document.body) return;
     observer.observe(document.body, {
       childList: true,
       subtree: true,
@@ -373,10 +507,17 @@
     applyToDom(document.body);
   }
 
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", startObserver);
+  } else {
+    startObserver();
+  }
+
   window.DhpI18n = {
-    PHRASE_PAIRS,
     getLang,
     setLanguage,
-    applyToDom
+    applyToDom,
+    translateText,
+    clearCache
   };
 })();

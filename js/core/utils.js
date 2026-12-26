@@ -21,15 +21,31 @@ window.DhpUtils = (function () {
     return Intl.DateTimeFormat().resolvedOptions().timeZone || "Asia/Ho_Chi_Minh";
   }
 
-  function showToast(message) {
+  function showToast(message, { skipTranslate = false } = {}) {
     const toastEl = document.getElementById("toastNotice");
     if (!toastEl) return;
-    toastEl.textContent = message;
-    toastEl.classList.add("show");
-    clearTimeout(window._toastTimer);
-    window._toastTimer = setTimeout(() => {
-      toastEl.classList.remove("show");
-    }, 3000);
+    const raw = String(message ?? "");
+    const seq = (window._toastSeq || 0) + 1;
+    window._toastSeq = seq;
+
+    const renderToast = (text) => {
+      if (window._toastSeq !== seq) return;
+      toastEl.textContent = text;
+      toastEl.classList.add("show");
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(() => {
+        toastEl.classList.remove("show");
+      }, 3000);
+    };
+
+    renderToast(raw);
+    if (!skipTranslate && window.DhpI18n?.getLang?.() === "en" && typeof window.DhpI18n.translateText === "function") {
+      window.DhpI18n.translateText(raw)
+        .then((translated) => {
+          if (translated && translated !== raw) renderToast(translated);
+        })
+        .catch(() => {});
+    }
   }
 
   return { escapeHtml, formatIsoToDmy, getTodayIso, getTimezone, showToast };

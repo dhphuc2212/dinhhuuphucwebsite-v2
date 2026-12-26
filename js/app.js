@@ -278,7 +278,10 @@
   function startTypewriter() {
     const el = document.getElementById("typewriterText");
     if (!el) return;
-    const phrases = ["Thương mại & Phân phối", "Tối ưu vận hành", "Trợ lý AI & Lịch trình"];
+    const isEn = window.DhpI18n?.getLang?.() === "en";
+    const phrases = isEn
+      ? ["Commerce & Distribution", "Operations Optimization", "AI Assistant & Schedule"]
+      : ["Thương mại & Phân phối", "Tối ưu vận hành", "Trợ lý AI & Lịch trình"];
     let pIdx = 0;
     let cIdx = 0;
     let deleting = false;
@@ -309,6 +312,12 @@
     }
     tick();
   }
+
+  window.addEventListener("dhp:langchange", () => {
+    if (document.getElementById("typewriterText")) {
+      startTypewriter();
+    }
+  });
 
   function initSubGame(gameKey, force = false) {
     if (!gameKey) return;
@@ -429,7 +438,6 @@
       e.preventDefault();
       const chosenLang = langOpt.dataset.langValue === "en" ? "en" : "vi";
       window.DhpI18n?.setLanguage?.(chosenLang, true);
-      window.DhpI18n?.applyToDom?.(document.body);
       syncLangControls(chosenLang);
       closeLangMenu();
       setMobileMenuState(false);

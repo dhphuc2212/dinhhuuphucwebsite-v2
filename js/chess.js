@@ -685,7 +685,11 @@
     }
 
     function askPromotionChoice() {
-      const choice = window.prompt("Phong cấp Tốt thành quân gì? Nhập q (Hậu), r (Xe), b (Tượng) hoặc n (Mã):", "q");
+      const promptMsg =
+        window.DhpI18n?.getLang?.() === "en"
+          ? "Promote Pawn to? Enter q (Queen), r (Rook), b (Bishop), or n (Knight):"
+          : "Phong cấp Tốt thành quân gì? Nhập q (Hậu), r (Xe), b (Tượng) hoặc n (Mã):";
+      const choice = window.prompt(promptMsg, "q");
       const norm = (choice || "q").trim().toLowerCase();
       return ["q", "r", "b", "n"].includes(norm) ? norm : "q";
     }
