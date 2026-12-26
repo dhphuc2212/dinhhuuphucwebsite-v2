@@ -404,7 +404,7 @@
           <h4>Trích khung hình từ Video</h4>
           <p class="tool-desc">Chọn video ngắn, tua đến giây mong muốn và chụp khung hình thành ảnh <code>PNG</code>.</p>
           <input type="file" id="videoFrameInput" accept="video/*" />
-          <video id="videoFramePlayer" controls class="hidden" style="width:100%;border-radius:10px;max-height:200px;"></video>
+          <video id="videoFramePlayer" controls playsinline preload="metadata" class="hidden" style="width:100%;border-radius:10px;max-height:200px;"></video>
           <button type="button" id="captureVideoFrameBtn" class="btn btn-outline btn-sm hidden">📸 Chụp khung hình hiện tại (PNG)</button>
         </div>
       </div>

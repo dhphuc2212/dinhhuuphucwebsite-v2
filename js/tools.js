@@ -46,58 +46,107 @@ window.DhpToolsManager = (function () {
     downloadBlob(new Blob([bytes], { type: mime }), filename);
   }
 
+  const scriptLoadPromises = new Map();
+
   async function loadScriptOnce(globalCheckFn, src) {
     if (globalCheckFn()) return;
-    await new Promise((resolve, reject) => {
-      const existing = document.querySelector(`script[src="${src}"]`);
-      if (existing) {
-        existing.addEventListener("load", resolve, { once: true });
-        existing.addEventListener("error", () => reject(new Error("Lỗi tải thư viện: " + src)), { once: true });
-        return;
-      }
+    if (scriptLoadPromises.has(src)) {
+      return scriptLoadPromises.get(src);
+    }
+
+    const promise = new Promise((resolve, reject) => {
       const s = document.createElement("script");
       s.src = src;
       s.async = true;
-      s.onload = resolve;
-      s.onerror = () => reject(new Error("Không tải được thư viện: " + src));
+      s.onload = () => {
+        if (globalCheckFn()) {
+          resolve();
+        } else {
+          s.remove();
+          scriptLoadPromises.delete(src);
+          reject(new Error("Thư viện không khởi tạo đúng: " + src));
+        }
+      };
+      s.onerror = () => {
+        s.remove();
+        scriptLoadPromises.delete(src);
+        reject(new Error("Không tải được thư viện: " + src));
+      };
       document.head.appendChild(s);
     });
+
+    scriptLoadPromises.set(src, promise);
+    return promise;
+  }
+
+  async function loadScriptWithFallbacks(globalCheckFn, urls) {
+    if (globalCheckFn()) return "";
+    let lastErr = null;
+    for (const url of urls) {
+      try {
+        await loadScriptOnce(globalCheckFn, url);
+        if (globalCheckFn()) return url;
+      } catch (err) {
+        lastErr = err;
+      }
+    }
+    throw lastErr || new Error("Không tải được thư viện.");
   }
 
   async function ensurePdfLib() {
-    await loadScriptOnce(
-      () => Boolean(window.PDFLib),
-      "https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"
-    );
+    await loadScriptWithFallbacks(() => Boolean(window.PDFLib), [
+      "https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js",
+      "https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"
+    ]);
     return window.PDFLib;
   }
 
   async function ensurePdfJs() {
-    await loadScriptOnce(
-      () => Boolean(window.pdfjsLib),
-      "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"
-    );
+    const loadedUrl = await loadScriptWithFallbacks(() => Boolean(window.pdfjsLib), [
+      "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js",
+      "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"
+    ]);
     if (window.pdfjsLib?.GlobalWorkerOptions) {
-      window.pdfjsLib.GlobalWorkerOptions.workerSrc =
-        "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js";
+      window.pdfjsLib.GlobalWorkerOptions.workerSrc = loadedUrl
+        ? loadedUrl.replace(/pdf\.min\.js$/, "pdf.worker.min.js")
+        : "https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js";
     }
     return window.pdfjsLib;
   }
 
   async function ensureXlsxLib() {
-    await loadScriptOnce(
-      () => Boolean(window.XLSX),
-      "https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"
-    );
+    await loadScriptWithFallbacks(() => Boolean(window.XLSX), [
+      "https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js",
+      "https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"
+    ]);
     return window.XLSX;
   }
 
   async function ensureJsZipLib() {
-    await loadScriptOnce(
-      () => Boolean(window.JSZip),
-      "https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"
-    );
+    await loadScriptWithFallbacks(() => Boolean(window.JSZip), [
+      "https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js",
+      "https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"
+    ]);
     return window.JSZip;
+  }
+
+  async function ensureQrLib() {
+    if (typeof window.qrcode === "function") return { kind: "qrcode-generator", lib: window.qrcode };
+    if (typeof window.QRious === "function") return { kind: "qrious", lib: window.QRious };
+
+    try {
+      await loadScriptWithFallbacks(() => typeof window.qrcode === "function", [
+        "https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js",
+        "https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"
+      ]);
+      return { kind: "qrcode-generator", lib: window.qrcode };
+    } catch {
+      await loadScriptWithFallbacks(() => typeof window.QRious === "function", [
+        "https://cdnjs.cloudflare.com/ajax/libs/qrious/4.0.2/qrious.min.js",
+        "https://cdn.jsdelivr.net/npm/qrious@4.0.2/dist/qrious.min.js"
+      ]);
+      return { kind: "qrious", lib: window.QRious };
+    }
   }
 
   /* =========================================================
@@ -194,7 +243,7 @@ window.DhpToolsManager = (function () {
       const { PDFDocument } = await ensurePdfLib();
       const merged = await PDFDocument.create();
       for (const f of pdfFiles) {
-        const src = await PDFDocument.load(await f.arrayBuffer());
+        const src = await PDFDocument.load(await f.arrayBuffer(), { ignoreEncryption: true });
         const copied = await merged.copyPages(src, src.getPageIndices());
         copied.forEach((pg) => merged.addPage(pg));
       }
@@ -212,7 +261,7 @@ window.DhpToolsManager = (function () {
     try {
       setPdfStatus("Đang trích xuất các trang theo dải đã nhập...");
       const { PDFDocument } = await ensurePdfLib();
-      const src = await PDFDocument.load(await pdfFiles[0].arrayBuffer());
+      const src = await PDFDocument.load(await pdfFiles[0].arrayBuffer(), { ignoreEncryption: true });
       const indices = parsePageRanges(rangeExpr, src.getPageCount());
       if (!indices.length) {
         return setPdfStatus(`Không tìm thấy trang hợp lệ (tổng ${src.getPageCount()} trang).`);
@@ -234,7 +283,7 @@ window.DhpToolsManager = (function () {
     try {
       setPdfStatus(`Đang xoay toàn bộ trang ${angle}°...`);
       const { PDFDocument, degrees } = await ensurePdfLib();
-      const doc = await PDFDocument.load(await pdfFiles[0].arrayBuffer());
+      const doc = await PDFDocument.load(await pdfFiles[0].arrayBuffer(), { ignoreEncryption: true });
       doc.getPages().forEach((pg) => {
         const cur = pg.getRotation().angle || 0;
         pg.setRotation(degrees((cur + angle) % 360));
@@ -254,12 +303,12 @@ window.DhpToolsManager = (function () {
     try {
       setPdfStatus("Đang cắt lề trang PDF...");
       const { PDFDocument } = await ensurePdfLib();
-      const doc = await PDFDocument.load(await pdfFiles[0].arrayBuffer());
+      const doc = await PDFDocument.load(await pdfFiles[0].arrayBuffer(), { ignoreEncryption: true });
       doc.getPages().forEach((pg) => {
-        const { width, height } = pg.getSize();
-        const nx = Math.min(width / 3, lr);
-        const ny = Math.min(height / 3, tb);
-        pg.setCropBox(nx, ny, Math.max(50, width - nx * 2), Math.max(50, height - ny * 2));
+        const box = pg.getCropBox();
+        const nx = Math.min(box.width / 3, lr);
+        const ny = Math.min(box.height / 3, tb);
+        pg.setCropBox(box.x + nx, box.y + ny, Math.max(50, box.width - nx * 2), Math.max(50, box.height - ny * 2));
       });
       downloadBytes(await doc.save(), `cat-le-${pdfFiles[0].name}`);
       setPdfStatus(`Đã cắt lề ${tb}pt (trên/dưới) & ${lr}pt (trái/phải).`);
@@ -270,12 +319,18 @@ window.DhpToolsManager = (function () {
   }
 
   function encodeWinAnsiSafe(text = "") {
-    // Thay ký tự dấu tiếng Việt thành ký tự Latin gần đúng khi vẽ trực tiếp bằng StandardFonts.Helvetica trong pdf-lib
+    // Chuyển tiếng Việt và ký tự ngoài WinAnsi về ASCII an toàn cho StandardFonts.HelveticaBold
     return String(text || "")
       .normalize("NFD")
       .replace(/[\u0300-\u036f]/g, "")
       .replace(/đ/g, "d")
-      .replace(/Đ/g, "D");
+      .replace(/Đ/g, "D")
+      .replace(/[—–]/g, "-")
+      .replace(/[“”]/g, '"')
+      .replace(/[‘’]/g, "'")
+      .replace(/[^\x20-\x7E]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
   }
 
   async function pdfStampWatermarkAndNumbers() {
@@ -287,19 +342,21 @@ window.DhpToolsManager = (function () {
     try {
       setPdfStatus("Đang chèn nhãn & đánh số trang...");
       const { PDFDocument, StandardFonts, rgb, degrees } = await ensurePdfLib();
-      const doc = await PDFDocument.load(await pdfFiles[0].arrayBuffer());
+      const doc = await PDFDocument.load(await pdfFiles[0].arrayBuffer(), { ignoreEncryption: true });
       const font = await doc.embedFont(StandardFonts.HelveticaBold);
       const pages = doc.getPages();
       const total = pages.length;
+      const safeWm = wmText ? encodeWinAnsiSafe(wmText) : "";
 
       pages.forEach((pg, idx) => {
         const { width, height } = pg.getSize();
-        if (wmText) {
-          const safeWm = encodeWinAnsiSafe(wmText);
+        if (safeWm) {
+          const wmSize = 36;
+          const wmWidth = font.widthOfTextAtSize(safeWm, wmSize);
           pg.drawText(safeWm, {
-            x: width * 0.22,
-            y: height * 0.45,
-            size: 36,
+            x: Math.max(24, (width - wmWidth * 0.85) / 2),
+            y: height * 0.44,
+            size: wmSize,
             font,
             color: rgb(0.5, 0.55, 0.6),
             opacity: 0.22,
@@ -307,9 +364,10 @@ window.DhpToolsManager = (function () {
           });
         }
         if (addNums) {
-          const label = `Trang ${idx + 1} / ${total}`;
-          pg.drawText(encodeWinAnsiSafe(label), {
-            x: width / 2 - 30,
+          const label = encodeWinAnsiSafe(`Trang ${idx + 1} / ${total}`);
+          const lblWidth = font.widthOfTextAtSize(label, 10);
+          pg.drawText(label, {
+            x: Math.max(12, (width - lblWidth) / 2),
             y: 16,
             size: 10,
             font,
@@ -327,6 +385,30 @@ window.DhpToolsManager = (function () {
     }
   }
 
+  async function embedImageFileAsPdfImage(doc, file) {
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const lower = file.name.toLowerCase();
+    try {
+      if (file.type === "image/png" || lower.endsWith(".png")) {
+        return await doc.embedPng(bytes);
+      }
+      if (file.type === "image/jpeg" || /\.jpe?g$/i.test(lower)) {
+        return await doc.embedJpg(bytes);
+      }
+    } catch {
+      // Fallback giải mã qua Canvas khi file đổi đuôi (VD: ảnh WebP/PNG mang đuôi .jpg)
+    }
+
+    const bmp = await createImageBitmap(file);
+    const cv = document.createElement("canvas");
+    cv.width = bmp.width;
+    cv.height = bmp.height;
+    cv.getContext("2d").drawImage(bmp, 0, 0);
+    bmp.close();
+    const pngBlob = await new Promise((r) => cv.toBlob(r, "image/png"));
+    return await doc.embedPng(new Uint8Array(await pngBlob.arrayBuffer()));
+  }
+
   async function imagesToPdf() {
     const inp = document.getElementById("imagesToPdfInput");
     const files = Array.from(inp?.files || []);
@@ -338,24 +420,7 @@ window.DhpToolsManager = (function () {
       const doc = await PDFDocument.create();
 
       for (const f of files) {
-        const bytes = new Uint8Array(await f.arrayBuffer());
-        let img;
-        if (f.type === "image/png" || f.name.toLowerCase().endsWith(".png")) {
-          img = await doc.embedPng(bytes);
-        } else if (f.type === "image/jpeg" || /\.jpe?g$/i.test(f.name)) {
-          img = await doc.embedJpg(bytes);
-        } else {
-          // Chuyển WebP / định dạng khác qua canvas sang PNG
-          const bmp = await createImageBitmap(f);
-          const cv = document.createElement("canvas");
-          cv.width = bmp.width;
-          cv.height = bmp.height;
-          cv.getContext("2d").drawImage(bmp, 0, 0);
-          bmp.close();
-          const pngBlob = await new Promise((r) => cv.toBlob(r, "image/png"));
-          img = await doc.embedPng(new Uint8Array(await pngBlob.arrayBuffer()));
-        }
-
+        const img = await embedImageFileAsPdfImage(doc, f);
         const page = doc.addPage([img.width, img.height]);
         page.drawImage(img, { x: 0, y: 0, width: img.width, height: img.height });
       }
@@ -390,9 +455,13 @@ window.DhpToolsManager = (function () {
         const canvas = document.createElement("canvas");
         canvas.width = viewport.width;
         canvas.height = viewport.height;
-        await page.render({ canvasContext: canvas.getContext("2d"), viewport }).promise;
+        const ctx = canvas.getContext("2d");
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        await page.render({ canvasContext: ctx, viewport }).promise;
         const dataUrl = canvas.toDataURL("image/png");
-        thumbPagesMeta.push({ pageIndex: p - 1, dataUrl, checked: true });
+        const jpgUrl = canvas.toDataURL("image/jpeg", 0.92);
+        thumbPagesMeta.push({ pageIndex: p - 1, dataUrl, jpgUrl, checked: true });
       }
 
       grid.innerHTML = thumbPagesMeta
@@ -404,7 +473,10 @@ window.DhpToolsManager = (function () {
                 <input type="checkbox" class="pdf-thumb-cb" data-thumb-idx="${idx}" checked />
                 <span>Trang ${item.pageIndex + 1}</span>
               </label>
-              <a href="${item.dataUrl}" download="trang-${item.pageIndex + 1}.png" style="font-size:0.75rem;font-weight:700;color:var(--accent);">PNG</a>
+              <span style="display:inline-flex;gap:6px;">
+                <a href="${item.dataUrl}" download="trang-${item.pageIndex + 1}.png" style="font-size:0.74rem;font-weight:700;color:var(--accent);">PNG</a>
+                <a href="${item.jpgUrl}" download="trang-${item.pageIndex + 1}.jpg" style="font-size:0.74rem;font-weight:700;color:var(--text-secondary);">JPG</a>
+              </span>
             </div>
             <img src="${item.dataUrl}" alt="Trang ${item.pageIndex + 1}" />
           </div>
@@ -429,7 +501,7 @@ window.DhpToolsManager = (function () {
     try {
       setPdfStatus("Đang xuất file PDF từ các trang đã tích...");
       const { PDFDocument } = await ensurePdfLib();
-      const src = await PDFDocument.load(await pdfFiles[0].arrayBuffer());
+      const src = await PDFDocument.load(await pdfFiles[0].arrayBuffer(), { ignoreEncryption: true });
       const out = await PDFDocument.create();
       const pages = await out.copyPages(src, chosenIndices);
       pages.forEach((pg) => out.addPage(pg));
@@ -489,10 +561,11 @@ window.DhpToolsManager = (function () {
 
     if (pkgBox) {
       if (kgValue > 0) {
-        const bags5 = Math.floor(kgValue / 5);
-        const remKg = kgValue - bags5 * 5;
-        const bags1 = Math.floor(remKg);
-        const remGrams = Math.round((remKg - bags1) * 1000);
+        const totalGrams = Math.round(kgValue * 1000);
+        const bags5 = Math.floor(totalGrams / 5000);
+        const remAfter5 = totalGrams % 5000;
+        const bags1 = Math.floor(remAfter5 / 1000);
+        const remGrams = remAfter5 % 1000;
         const parts = [];
         if (bags5 > 0) parts.push(`${bags5} bao 5kg`);
         if (bags1 > 0) parts.push(`${bags1} túi 1kg`);
@@ -559,10 +632,17 @@ window.DhpToolsManager = (function () {
     if (!file) return notify("Hãy chọn file .csv hoặc .xlsx trước.");
     try {
       const XLSX = await ensureXlsxLib();
-      const buf = await file.arrayBuffer();
-      const wb = XLSX.read(buf, { type: "array" });
+      let wb;
+      if (file.name.toLowerCase().endsWith(".csv")) {
+        const csvText = await file.text();
+        wb = XLSX.read(csvText, { type: "string" });
+      } else {
+        const buf = await file.arrayBuffer();
+        wb = XLSX.read(buf, { type: "array" });
+      }
       const firstSheetName = wb.SheetNames[0];
-      const ws = wb.Sheets[firstSheetName];
+      const ws = firstSheetName ? wb.Sheets[firstSheetName] : null;
+      if (!ws) return notify("File bảng tính không có dữ liệu.");
 
       if (targetExt === "xlsx") {
         const outBuf = XLSX.write(wb, { bookType: "xlsx", type: "array" });
@@ -594,11 +674,17 @@ window.DhpToolsManager = (function () {
       if (!xmlFile) return "";
       const xmlText = await xmlFile.async("string");
       return xmlText
+        .replace(/<w:tab\b[^>]*\/>/g, "\t")
+        .replace(/<w:br\b[^>]*\/>/g, "\n")
         .replace(/<\/w:p>/g, "\n")
         .replace(/<[^>]+>/g, "")
-        .replace(/&amp;/g, "&")
+        .replace(/&#x([0-9a-fA-F]+);/g, (_, hex) => String.fromCodePoint(parseInt(hex, 16)))
+        .replace(/&#(\d+);/g, (_, dec) => String.fromCodePoint(parseInt(dec, 10)))
+        .replace(/&quot;/g, '"')
+        .replace(/&apos;/g, "'")
         .replace(/&lt;/g, "<")
         .replace(/&gt;/g, ">")
+        .replace(/&amp;/g, "&")
         .replace(/\n{3,}/g, "\n\n")
         .trim();
     }
@@ -647,7 +733,10 @@ window.DhpToolsManager = (function () {
         `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${parasXml}</w:body></w:document>`
       );
 
-      const docxBlob = await zip.generateAsync({ type: "blob" });
+      const docxBlob = await zip.generateAsync({
+        type: "blob",
+        mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+      });
       downloadBlob(docxBlob, `${baseName}.docx`);
       notify("Đã xuất file .DOCX!");
     } catch (err) {
@@ -784,23 +873,53 @@ window.DhpToolsManager = (function () {
   }
 
   function runTextDiff() {
-    const left = (document.getElementById("diffLeftInput")?.value || "").split(/\r?\n/);
-    const right = (document.getElementById("diffRightInput")?.value || "").split(/\r?\n/);
+    const leftRaw = document.getElementById("diffLeftInput")?.value || "";
+    const rightRaw = document.getElementById("diffRightInput")?.value || "";
+    const left = leftRaw ? leftRaw.split(/\r?\n/) : [];
+    const right = rightRaw ? rightRaw.split(/\r?\n/) : [];
     const outBox = document.getElementById("diffOutputBox");
     if (!outBox) return;
 
-    const maxLen = Math.max(left.length, right.length);
     const linesHtml = [];
-    for (let i = 0; i < maxLen; i++) {
-      const a = left[i];
-      const b = right[i];
-      if (a === b) {
-        linesHtml.push(`<div>  ${esc(a ?? "")}</div>`);
-      } else {
-        if (a !== undefined) linesHtml.push(`<div class="diff-line-del">- ${esc(a)}</div>`);
-        if (b !== undefined) linesHtml.push(`<div class="diff-line-add">+ ${esc(b)}</div>`);
+    const n = left.length;
+    const m = right.length;
+
+    if (n * m <= 250000) {
+      const dp = Array.from({ length: n + 1 }, () => new Uint32Array(m + 1));
+      for (let i = n - 1; i >= 0; i--) {
+        for (let j = m - 1; j >= 0; j--) {
+          dp[i][j] = left[i] === right[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+        }
+      }
+      let i = 0;
+      let j = 0;
+      while (i < n && j < m) {
+        if (left[i] === right[j]) {
+          linesHtml.push(`<div>  ${esc(left[i])}</div>`);
+          i++;
+          j++;
+        } else if (dp[i + 1][j] >= dp[i][j + 1]) {
+          linesHtml.push(`<div class="diff-line-del">- ${esc(left[i])}</div>`);
+          i++;
+        } else {
+          linesHtml.push(`<div class="diff-line-add">+ ${esc(right[j])}</div>`);
+          j++;
+        }
+      }
+      while (i < n) linesHtml.push(`<div class="diff-line-del">- ${esc(left[i++])}</div>`);
+      while (j < m) linesHtml.push(`<div class="diff-line-add">+ ${esc(right[j++])}</div>`);
+    } else {
+      const maxLen = Math.max(n, m);
+      for (let i = 0; i < maxLen; i++) {
+        if (left[i] === right[i]) {
+          linesHtml.push(`<div>  ${esc(left[i] ?? "")}</div>`);
+        } else {
+          if (left[i] !== undefined) linesHtml.push(`<div class="diff-line-del">- ${esc(left[i])}</div>`);
+          if (right[i] !== undefined) linesHtml.push(`<div class="diff-line-add">+ ${esc(right[i])}</div>`);
+        }
       }
     }
+
     outBox.innerHTML = linesHtml.join("") || "<div>Không có khác biệt.</div>";
     outBox.classList.remove("hidden");
   }
@@ -899,7 +1018,7 @@ window.DhpToolsManager = (function () {
     }
   }
 
-  async function renderTotpVault() {
+  async function renderTotpVault({ forceRebuild = true } = {}) {
     const wrap = document.getElementById("totpVaultContainer");
     if (!wrap) return;
     if (!totpAccounts.length) {
@@ -907,15 +1026,41 @@ window.DhpToolsManager = (function () {
       return;
     }
 
-    const cards = await Promise.all(
+    const tokens = await Promise.all(
       totpAccounts.map(async (acc) => {
         const res = await generateTotpToken(acc.secret, acc.period || TOTP_PERIOD_DEFAULT, 6);
         const code = res ? res.code : "------";
         const rem = res ? res.remaining : 30;
         const step = res ? res.step : 30;
         const pct = Math.max(0, Math.min(100, (rem / step) * 100));
+        return { acc, code, rem, step, pct };
+      })
+    );
 
-        return `
+    const existingCards = wrap.querySelectorAll(".totp-item-card");
+    const canPatchInPlace =
+      !forceRebuild &&
+      existingCards.length === tokens.length &&
+      tokens.every((t, i) => existingCards[i]?.dataset.totpId === t.acc.id);
+
+    if (canPatchInPlace) {
+      tokens.forEach((t, i) => {
+        const card = existingCards[i];
+        const codeEl = card.querySelector(".totp-code-big");
+        const copyBtn = card.querySelector(".totp-copy-code-btn");
+        const fillEl = card.querySelector(".totp-bar-fill");
+        const remEl = card.querySelector(".totp-rem-sec");
+        if (codeEl && codeEl.textContent !== t.code) codeEl.textContent = t.code;
+        if (copyBtn) copyBtn.dataset.totpCode = t.code;
+        if (fillEl) fillEl.style.width = `${t.pct}%`;
+        if (remEl) remEl.textContent = `${t.rem}s`;
+      });
+      return;
+    }
+
+    wrap.innerHTML = tokens
+      .map(
+        ({ acc, code, rem, step, pct }) => `
           <div class="totp-item-card" data-totp-id="${esc(acc.id)}">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
               <strong style="font-size:0.92rem;">${esc(acc.label)}</strong>
@@ -926,17 +1071,16 @@ window.DhpToolsManager = (function () {
               <button type="button" class="btn btn-primary btn-sm totp-copy-code-btn" data-totp-code="${code}">Copy</button>
             </div>
             <div class="totp-bar-track"><div class="totp-bar-fill" style="width:${pct}%;"></div></div>
-            <div style="font-size:0.75rem;color:var(--text-secondary);">Làm mới sau <strong>${rem}s</strong> (Chu kỳ ${step}s)</div>
+            <div style="font-size:0.75rem;color:var(--text-secondary);">Làm mới sau <strong class="totp-rem-sec">${rem}s</strong> (Chu kỳ ${step}s)</div>
           </div>
-        `;
-      })
-    );
-    wrap.innerHTML = cards.join("");
+        `
+      )
+      .join("");
   }
 
   function startTotpTicker() {
     if (totpTickTimer) clearInterval(totpTickTimer);
-    renderTotpVault();
+    renderTotpVault({ forceRebuild: true });
     totpTickTimer = setInterval(() => {
       if (!document.getElementById("totpVaultContainer")) {
         clearInterval(totpTickTimer);
@@ -944,7 +1088,7 @@ window.DhpToolsManager = (function () {
         return;
       }
       if (currentCat === "auth") {
-        renderTotpVault();
+        renderTotpVault({ forceRebuild: false });
       }
     }, 1000);
   }
@@ -1089,37 +1233,72 @@ window.DhpToolsManager = (function () {
     }
   }
 
-  // Tạo mã QR trực tiếp bằng Canvas (tự vẽ ma trận QR đơn giản không phụ thuộc dịch vụ bên ngoài)
-  function generateQrCanvas() {
+  // Tạo mã QR trực tiếp trên Canvas (hỗ trợ đầy đủ tiếng Việt UTF-8, nạp đa CDN fallback)
+  async function generateQrCanvas() {
     const text = (document.getElementById("qrTextInput")?.value || "").trim();
     const wrap = document.getElementById("qrCanvasPreview");
     const dlLink = document.getElementById("qrDownloadLink");
     if (!wrap) return;
     if (!text) return notify("Hãy nhập nội dung hoặc đường link để tạo mã QR.");
 
-    // Sử dụng thư viện qrcode qua CDN nếu có, hoặc fallback render QR sạch
-    loadScriptOnce(
-      () => Boolean(window.QRCode),
-      "https://cdn.jsdelivr.net/npm/qrcode@1.5.3/build/qrcode.min.js"
-    )
-      .then(() => {
-        wrap.innerHTML = "";
-        const cv = document.createElement("canvas");
-        window.QRCode.toCanvas(cv, text, { width: 200, margin: 2 }, (err) => {
-          if (err) return notify("Không tạo được mã QR cho nội dung này.");
-          cv.style.borderRadius = "12px";
-          cv.style.background = "#ffffff";
-          cv.style.padding = "6px";
-          wrap.appendChild(cv);
-          if (dlLink) {
-            dlLink.href = cv.toDataURL("image/png");
-            dlLink.classList.remove("hidden");
+    try {
+      const qrProvider = await ensureQrLib();
+      wrap.innerHTML = "";
+      const cv = document.createElement("canvas");
+
+      if (qrProvider.kind === "qrcode-generator") {
+        const utf8Bytes = new TextEncoder().encode(text);
+        const binaryStr = Array.from(utf8Bytes, (b) => String.fromCharCode(b)).join("");
+        const qr = qrProvider.lib(0, "M");
+        qr.addData(binaryStr, "Byte");
+        qr.make();
+
+        const moduleCount = qr.getModuleCount();
+        const quietZone = 4;
+        const targetSize = 240;
+        const cellSize = Math.max(2, Math.floor(targetSize / (moduleCount + quietZone * 2)));
+        const actualSize = cellSize * (moduleCount + quietZone * 2);
+
+        cv.width = actualSize;
+        cv.height = actualSize;
+        const ctx = cv.getContext("2d");
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, actualSize, actualSize);
+        ctx.fillStyle = "#111827";
+
+        for (let r = 0; r < moduleCount; r++) {
+          for (let c = 0; c < moduleCount; c++) {
+            if (qr.isDark(r, c)) {
+              ctx.fillRect((c + quietZone) * cellSize, (r + quietZone) * cellSize, cellSize, cellSize);
+            }
           }
+        }
+      } else {
+        new qrProvider.lib({
+          element: cv,
+          value: text,
+          size: 240,
+          padding: 16,
+          level: "M",
+          background: "#ffffff",
+          foreground: "#111827"
         });
-      })
-      .catch(() => {
-        notify("Không tải được bộ tạo mã QR lúc này.");
-      });
+      }
+
+      cv.style.borderRadius = "12px";
+      cv.style.background = "#ffffff";
+      cv.style.maxWidth = "100%";
+      cv.style.height = "auto";
+      wrap.appendChild(cv);
+
+      if (dlLink) {
+        dlLink.href = cv.toDataURL("image/png");
+        dlLink.classList.remove("hidden");
+      }
+      notify("Đã tạo mã QR thành công!");
+    } catch (err) {
+      notify("Không tạo được mã QR: " + (err?.message || "kiểm tra lại kết nối mạng hoặc độ dài nội dung."));
+    }
   }
 
   /* =========================================================
@@ -1138,6 +1317,7 @@ window.DhpToolsManager = (function () {
     const ext = extMap[mime] || "webp";
 
     try {
+      let doneCount = 0;
       for (const f of files) {
         const bmp = await createImageBitmap(f);
         const ratio = bmp.width > maxW ? maxW / bmp.width : 1;
@@ -1148,17 +1328,26 @@ window.DhpToolsManager = (function () {
         cv.width = w;
         cv.height = h;
         const ctx = cv.getContext("2d");
+        if (mime === "image/jpeg") {
+          ctx.fillStyle = "#ffffff";
+          ctx.fillRect(0, 0, w, h);
+        }
         ctx.drawImage(bmp, 0, 0, w, h);
         bmp.close();
 
         const blob = await new Promise((r) => cv.toBlob(r, mime, quality));
+        if (!blob) continue;
         const baseName = f.name.replace(/\.[^.]+$/, "");
         downloadBlob(blob, `${baseName}-resized.${ext}`);
+        doneCount++;
+        if (files.length > 1) {
+          await new Promise((r) => setTimeout(r, 180));
+        }
       }
       if (statusEl) {
-        statusEl.textContent = `✓ Đã xử lý & tải ${files.length} ảnh (${ext.toUpperCase()}, tối đa ${maxW}px).`;
+        statusEl.textContent = `✓ Đã xử lý & tải ${doneCount} ảnh (${ext.toUpperCase()}, tối đa ${maxW}px).`;
       }
-      notify(`Đã xử lý ${files.length} ảnh!`);
+      notify(`Đã xử lý ${doneCount} ảnh!`);
     } catch (err) {
       notify("Lỗi xử lý ảnh: " + (err?.message || ""));
     }
@@ -1185,17 +1374,43 @@ window.DhpToolsManager = (function () {
     const file = document.getElementById("zipFilesInput")?.files?.[0];
     const outEl = document.getElementById("zipOutputList");
     if (!file || !file.name.toLowerCase().endsWith(".zip")) {
-      return notify("Hãy chọn 1 file .zip để xem danh sách bên trong.");
+      return notify("Hãy chọn 1 file .zip để xem & giải nén.");
     }
     try {
       const JSZip = await ensureJsZipLib();
       const zip = await JSZip.loadAsync(await file.arrayBuffer());
       const names = Object.keys(zip.files).filter((k) => !zip.files[k].dir);
-      if (outEl) {
-        outEl.innerHTML = names.length
-          ? `<strong>${names.length} file trong ${esc(file.name)}:</strong><br/>${names.map((n) => `• ${esc(n)}`).join("<br/>")}`
-          : "File ZIP rỗng.";
+      if (!outEl) return;
+      if (!names.length) {
+        outEl.textContent = "File ZIP rỗng.";
+        return;
       }
+
+      outEl.innerHTML =
+        `<strong>${names.length} file trong ${esc(file.name)}:</strong>` +
+        `<div style="display:flex;flex-direction:column;gap:6px;margin-top:6px;">` +
+        names
+          .map(
+            (n, idx) =>
+              `<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:0.8rem;">
+                 <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">• ${esc(n)}</span>
+                 <button type="button" class="btn btn-outline btn-sm zip-extract-one-btn" data-zip-idx="${idx}" style="padding:2px 8px;font-size:0.72rem;flex-shrink:0;">Tải</button>
+               </div>`
+          )
+          .join("") +
+        `</div>`;
+
+      outEl.querySelectorAll(".zip-extract-one-btn").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const entryName = names[Number(btn.dataset.zipIdx)];
+          const entry = entryName ? zip.files[entryName] : null;
+          if (!entry) return;
+          const blob = await entry.async("blob");
+          const cleanName = entryName.split("/").pop() || "extracted-file";
+          downloadBlob(blob, cleanName);
+          notify(`Đã giải nén: ${cleanName}`);
+        });
+      });
     } catch (err) {
       notify("Lỗi đọc file ZIP: " + (err?.message || ""));
     }
@@ -1230,11 +1445,21 @@ window.DhpToolsManager = (function () {
     }
 
     // PDF events
+    const clearPdfThumbnails = () => {
+      thumbPagesMeta = [];
+      const thumbsGrid = document.getElementById("pdfThumbnailsGrid");
+      if (thumbsGrid) thumbsGrid.innerHTML = "";
+      document.getElementById("pdfExportCheckedBtn")?.classList.add("hidden");
+    };
+
     const pdfInput = document.getElementById("pdfFilesInput");
     if (pdfInput) {
       pdfInput.onchange = (e) => {
+        const prevFirst = pdfFiles[0];
         const added = Array.from(e.target.files || []);
         pdfFiles = pdfFiles.concat(added);
+        e.target.value = "";
+        if (pdfFiles[0] !== prevFirst) clearPdfThumbnails();
         renderPdfFileChips();
         setPdfStatus(pdfFiles.length ? `Đang chọn ${pdfFiles.length} file PDF.` : "");
       };
@@ -1242,19 +1467,17 @@ window.DhpToolsManager = (function () {
 
     document.getElementById("pdfClearFilesBtn")?.addEventListener("click", () => {
       pdfFiles = [];
-      thumbPagesMeta = [];
       if (pdfInput) pdfInput.value = "";
-      const thumbsGrid = document.getElementById("pdfThumbnailsGrid");
-      if (thumbsGrid) thumbsGrid.innerHTML = "";
-      document.getElementById("pdfExportCheckedBtn")?.classList.add("hidden");
+      clearPdfThumbnails();
       renderPdfFileChips();
       setPdfStatus("");
     });
 
     document.getElementById("pdfFileChips")?.addEventListener("click", (e) => {
-      const moveAttr = e.target.dataset.pdfMove;
-      if (moveAttr) {
-        const [idxStr, deltaStr] = moveAttr.split(",");
+      const moveBtn = e.target.closest("[data-pdf-move]");
+      if (moveBtn) {
+        const prevFirst = pdfFiles[0];
+        const [idxStr, deltaStr] = moveBtn.dataset.pdfMove.split(",");
         const idx = Number(idxStr);
         const delta = Number(deltaStr);
         const target = idx + delta;
@@ -1262,13 +1485,16 @@ window.DhpToolsManager = (function () {
           const tmp = pdfFiles[idx];
           pdfFiles[idx] = pdfFiles[target];
           pdfFiles[target] = tmp;
+          if (pdfFiles[0] !== prevFirst) clearPdfThumbnails();
           renderPdfFileChips();
         }
         return;
       }
-      const remAttr = e.target.dataset.pdfRemove;
-      if (remAttr !== undefined) {
-        pdfFiles.splice(Number(remAttr), 1);
+      const remBtn = e.target.closest("[data-pdf-remove]");
+      if (remBtn) {
+        const prevFirst = pdfFiles[0];
+        pdfFiles.splice(Number(remBtn.dataset.pdfRemove), 1);
+        if (pdfFiles[0] !== prevFirst) clearPdfThumbnails();
         renderPdfFileChips();
       }
     });
@@ -1347,7 +1573,7 @@ window.DhpToolsManager = (function () {
 
     document.getElementById("formatJsonBtn")?.addEventListener("click", () => {
       const ta = document.getElementById("jsonCsvInput");
-      if (!ta) return;
+      if (!ta || !ta.value.trim()) return notify("Hãy dán chuỗi JSON cần định dạng.");
       try {
         ta.value = JSON.stringify(JSON.parse(ta.value), null, 2);
         notify("Đã định dạng JSON chuẩn!");
@@ -1358,7 +1584,7 @@ window.DhpToolsManager = (function () {
 
     document.getElementById("csvToJsonBtn")?.addEventListener("click", () => {
       const ta = document.getElementById("jsonCsvInput");
-      if (!ta) return;
+      if (!ta || !ta.value.trim()) return notify("Hãy dán dữ liệu CSV cần chuyển đổi.");
       const rows = parseSimpleCsv(ta.value);
       ta.value = JSON.stringify(rows, null, 2);
       notify(`Đã chuyển ${rows.length} dòng CSV sang JSON!`);
@@ -1366,11 +1592,13 @@ window.DhpToolsManager = (function () {
 
     document.getElementById("jsonToCsvBtn")?.addEventListener("click", async () => {
       const ta = document.getElementById("jsonCsvInput");
-      if (!ta) return;
+      if (!ta || !ta.value.trim()) return notify("Hãy dán dữ liệu JSON cần chuyển sang CSV.");
       try {
         const XLSX = await ensureXlsxLib();
         const arr = JSON.parse(ta.value);
-        const ws = XLSX.utils.json_to_sheet(Array.isArray(arr) ? arr : [arr]);
+        const rows = Array.isArray(arr) ? arr : [arr];
+        if (!rows.length) return notify("Mảng JSON đang rỗng.");
+        const ws = XLSX.utils.json_to_sheet(rows);
         ta.value = XLSX.utils.sheet_to_csv(ws);
         notify("Đã chuyển JSON sang CSV!");
       } catch {
