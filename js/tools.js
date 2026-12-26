@@ -129,6 +129,7 @@ window.DhpToolsManager = (function () {
     const cards = document.querySelectorAll(".tool-card");
     if (!q) {
       cards.forEach((c) => c.classList.remove("hidden"));
+      switchCategory(currentCat);
       return;
     }
     document.querySelectorAll(".tool-cat-panel").forEach((p) => p.classList.remove("hidden"));
@@ -350,6 +351,7 @@ window.DhpToolsManager = (function () {
           cv.width = bmp.width;
           cv.height = bmp.height;
           cv.getContext("2d").drawImage(bmp, 0, 0);
+          bmp.close();
           const pngBlob = await new Promise((r) => cv.toBlob(r, "image/png"));
           img = await doc.embedPng(new Uint8Array(await pngBlob.arrayBuffer()));
         }
@@ -653,82 +655,117 @@ window.DhpToolsManager = (function () {
     }
   }
 
-  // Bảng quy đổi VNI-Windows & TCVN3 sang Unicode (chữ thường & chữ hoa)
-  const VNI_MAP = [
-    ["aù", "á"], ["aø", "à"], ["aû", "ả"], ["aã", "ã"], ["aï", "ạ"],
+  // Bảng quy đổi chuẩn VNI-Windows <-> Unicode (chữ thường & chữ hoa)
+  const VNI_TO_UNI_ENTRIES = [
+    // 2 ký tự (ưu tiên khớp trước để tránh xung đột với ký tự đơn)
+    ["aù", "á"], ["aø", "à"], ["aû", "ả"], ["aõ", "ã"], ["aï", "ạ"],
     ["aâ", "â"], ["aá", "ấ"], ["aà", "ầ"], ["aå", "ẩ"], ["aã", "ẫ"], ["aä", "ậ"],
-    ["aê", "ă"], ["aé", "ắ"], ["aè", "ằ"], ["aæ", "ẳ"], ["aï", "ặ"],
-    ["eù", "é"], ["eø", "è"], ["eû", "ẻ"], ["eã", "ẽ"], ["eï", "ẹ"],
+    ["aê", "ă"], ["aé", "ắ"], ["aè", "ằ"], ["aú", "ẳ"], ["aü", "ẵ"], ["aë", "ặ"],
+    ["eù", "é"], ["eø", "è"], ["eû", "ẻ"], ["eõ", "ẽ"], ["eï", "ẹ"],
     ["eâ", "ê"], ["eá", "ế"], ["eà", "ề"], ["eå", "ể"], ["eã", "ễ"], ["eä", "ệ"],
-    ["iù", "í"], ["ì", "ì"], ["iû", "ỉ"], ["iã", "ĩ"], ["ị", "ị"],
-    ["où", "ó"], ["oø", "ò"], ["oû", "ỏ"], ["oã", "õ"], ["oï", "ọ"],
+    ["où", "ó"], ["oø", "ò"], ["oû", "ỏ"], ["oõ", "õ"], ["oï", "ọ"],
     ["oâ", "ô"], ["oá", "ố"], ["oà", "ồ"], ["oå", "ổ"], ["oã", "ỗ"], ["oä", "ộ"],
-    ["o controller", "ơ"], ["o controller", "ơ"], ["ơù", "ớ"], ["ơø", "ờ"], ["ơû", "ở"], ["ơã", "ỡ"], ["ơï", "ợ"],
-    ["uù", "ú"], ["uø", "ù"], ["uû", "ủ"], ["uã", "ũ"], ["uï", "ụ"],
-    ["u controller", "ư"], ["ưù", "ứ"], ["ưø", "ừ"], ["ưû", "ử"], ["ưã", "ữ"], ["ưï", "ự"],
-    ["yù", "ý"], ["yø", "ỳ"], ["yû", "ỷ"], ["yã", "ỹ"], ["yï", "ỵ"],
-    ["ñ", "đ"], ["Ñ", "Đ"]
+    ["ôù", "ớ"], ["ôø", "ờ"], ["ôû", "ở"], ["ôõ", "ỡ"], ["ôï", "ợ"],
+    ["uù", "ú"], ["uø", "ù"], ["uû", "ủ"], ["uõ", "ũ"], ["uï", "ụ"],
+    ["öù", "ứ"], ["öø", "ừ"], ["öû", "ử"], ["öõ", "ữ"], ["öï", "ự"],
+    ["yù", "ý"], ["yø", "ỳ"], ["yû", "ỷ"], ["yõ", "ỹ"],
+    ["AÙ", "Á"], ["AØ", "À"], ["AÛ", "Ả"], ["AÕ", "Ã"], ["AÏ", "Ạ"],
+    ["AÂ", "Â"], ["AÁ", "Ấ"], ["AÀ", "Ầ"], ["AÅ", "Ẩ"], ["AÃ", "Ẫ"], ["AÄ", "Ậ"],
+    ["AÊ", "Ă"], ["AÉ", "Ắ"], ["AÈ", "Ằ"], ["AÚ", "Ẳ"], ["AÜ", "Ẵ"], ["AË", "Ặ"],
+    ["EÙ", "É"], ["EØ", "È"], ["EÛ", "Ẻ"], ["EÕ", "Ẽ"], ["EÏ", "Ẹ"],
+    ["EÂ", "Ê"], ["EÁ", "Ế"], ["EÀ", "Ề"], ["EÅ", "Ể"], ["EÃ", "Ễ"], ["EÄ", "Ệ"],
+    ["OÙ", "Ó"], ["OØ", "Ò"], ["OÛ", "Ỏ"], ["OÕ", "Õ"], ["OÏ", "Ọ"],
+    ["OÂ", "Ô"], ["OÁ", "Ố"], ["OÀ", "Ồ"], ["OÅ", "Ổ"], ["OÃ", "Ỗ"], ["OÄ", "Ộ"],
+    ["ÔÙ", "Ớ"], ["ÔØ", "Ờ"], ["ÔÛ", "Ở"], ["ÔÕ", "Ỡ"], ["ÔÏ", "Ợ"],
+    ["UÙ", "Ú"], ["UØ", "Ù"], ["UÛ", "Ủ"], ["UÕ", "Ũ"], ["UÏ", "Ụ"],
+    ["ÖÙ", "Ứ"], ["ÖØ", "Ừ"], ["ÖÛ", "Ử"], ["ÖÕ", "Ữ"], ["ÖÏ", "Ự"],
+    ["YÙ", "Ý"], ["YØ", "Ỳ"], ["YÛ", "Ỷ"], ["YÕ", "Ỹ"],
+    // 1 ký tự
+    ["í", "í"], ["ì", "ì"], ["æ", "ỉ"], ["ó", "ĩ"], ["ò", "ị"],
+    ["Í", "Í"], ["Ì", "Ì"], ["Æ", "Ỉ"], ["Ó", "Ĩ"], ["Ò", "Ị"],
+    ["ô", "ơ"], ["Ô", "Ơ"], ["ö", "ư"], ["Ö", "Ư"],
+    ["î", "ỵ"], ["Î", "Ỵ"], ["ñ", "đ"], ["Ñ", "Đ"]
   ];
 
-  const TCVN3_PAIRS = [
-    ["¸", "á"], ["¹", "à"], ["»", "ả"], ["¼", "ã"], ["¾", "ạ"],
-    ["©", "â"], ["Ê", "ấ"], ["Ç", "ầ"], ["È", "ẩ"], ["É", "ẫ"], ["Ë", "ậ"],
-    ["¨", "ă"], ["EAF", "ắ"], ["EAF", "ằ"], ["EAF", "ẳ"], ["EAF", "ặ"],
-    ["Ð", "é"], ["Ñ", "è"], ["Ò", "ẻ"], ["Ó", "ẽ"], ["Ô", "ẹ"],
-    ["ª", "ê"], ["Õ", "ế"], ["Ö", "ề"], ["×", "ể"], ["Ø", "ễ"], ["Ù", "ệ"],
-    ["Ý", "í"], ["Þ", "ì"], ["ß", "ỉ"], ["á", "ĩ"], ["â", "ị"],
-    ["ã", "ó"], ["ä", "ò"], ["å", "ỏ"], ["æ", "õ"], ["ç", "ọ"],
-    ["«", "ô"], ["è", "ố"], ["é", "ồ"], ["ê", "ổ"], ["ë", "ỗ"], ["ì", "ộ"],
-    ["¬", "ơ"], ["í", "ớ"], ["î", "ờ"], ["ï", "ở"], ["ð", "ỡ"], ["ñ", "ợ"],
-    ["ó", "ú"], ["ô", "ù"], ["õ", "ủ"], ["ö", "ũ"], ["÷", "ụ"],
-    ["­", "ư"], ["ø", "ứ"], ["ù", "ừ"], ["ú", "ử"], ["û", "ữ"], ["ü", "ự"],
-    ["ý", "ý"], ["þ", "ỳ"], ["ÿ", "ỷ"], ["¢", "ỹ"], ["£", "ỵ"],
-    ["®", "đ"], ["§", "Đ"]
-  ];
+  const VNI_TO_UNI_MAP = new Map(VNI_TO_UNI_ENTRIES);
+  const UNI_TO_VNI_MAP = new Map(VNI_TO_UNI_ENTRIES.map(([vni, uni]) => [uni, vni]));
+  const VNI_REGEX = new RegExp(
+    VNI_TO_UNI_ENTRIES.map(([k]) => k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|"),
+    "g"
+  );
+
+  // Bảng quy đổi chuẩn TCVN3 (ABC / .VnTime) -> Unicode (1-pass, không bị ghi đè chéo)
+  const TCVN3_CHAR_MAP = {
+    "\u00A1": "Ă", "\u00A2": "Â", "\u00A3": "Ê", "\u00A4": "Ô", "\u00A5": "Ơ", "\u00A6": "Ư", "\u00A7": "Đ",
+    "\u00A8": "ă", "\u00A9": "â", "\u00AA": "ê", "\u00AB": "ô", "\u00AC": "ơ", "\u00AD": "ư", "\u00AE": "đ",
+    "\u00B5": "à", "\u00B6": "ả", "\u00B7": "ã", "\u00B8": "á", "\u00B9": "ạ",
+    "\u00BB": "ằ", "\u00BC": "ẳ", "\u00BD": "ẵ", "\u00BE": "ắ", "\u00C6": "ặ",
+    "\u00C7": "ầ", "\u00C8": "ẩ", "\u00C9": "ẫ", "\u00CA": "ấ", "\u00CB": "ậ",
+    "\u00CC": "è", "\u00CE": "ẻ", "\u00CF": "ẽ", "\u00D0": "é", "\u00D1": "ẹ",
+    "\u00D2": "ề", "\u00D3": "ể", "\u00D4": "ễ", "\u00D5": "ế", "\u00D6": "ệ",
+    "\u00D7": "ì", "\u00D8": "ỉ", "\u00DC": "ĩ", "\u00DD": "í", "\u00DE": "ị",
+    "\u00DF": "ò", "\u00E1": "ỏ", "\u00E2": "õ", "\u00E3": "ó", "\u00E4": "ọ",
+    "\u00E5": "ồ", "\u00E6": "ổ", "\u00E7": "ỗ", "\u00E8": "ố", "\u00E9": "ộ",
+    "\u00EA": "ờ", "\u00EB": "ở", "\u00EC": "ỡ", "\u00ED": "ớ", "\u00EE": "ợ",
+    "\u00EF": "ù", "\u00F1": "ủ", "\u00F2": "ũ", "\u00F3": "ú", "\u00F4": "ụ",
+    "\u00F5": "ừ", "\u00F6": "ử", "\u00F7": "ữ", "\u00F8": "ứ", "\u00F9": "ự",
+    "\u00FA": "ỳ", "\u00FB": "ỷ", "\u00FC": "ỹ", "\u00FD": "ý", "\u00FE": "ỵ"
+  };
 
   function convertVnFont(text, dir) {
-    let out = String(text || "");
+    const raw = String(text || "");
     if (dir === "vni_to_uni") {
-      // Xử lý dấu tổ hợp VNI thông dụng
-      const vniSpecial = [
-        [/a8/g, "ă"], [/A8/g, "Ă"], [/a6/g, "â"], [/A6/g, "Â"],
-        [/e6/g, "ê"], [/E6/g, "Ê"], [/o6/g, "ô"], [/O6/g, "Ô"],
-        [/o7/g, "ơ"], [/O7/g, "Ơ"], [/u7/g, "ư"], [/U7/g, "Ư"],
-        [/d9/g, "đ"], [/D9/g, "Đ"],
-        [/([aăâeêioôơuưyAĂÂEÊIOÔƠUƯY])1/g, (_, ch) => ch.normalize("NFC") || ch],
-        [/([aăâeêioôơuưyAĂÂEÊIOÔƠUƯY])2/g, "$1\u0300"],
-        [/([aăâeêioôơuưyAĂÂEÊIOÔƠUƯY])3/g, "$1\u0301"],
-        [/([aăâeêioôơuưyAĂÂEÊIOÔƠUƯY])4/g, "$1\u0309"],
-        [/([aăâeêioôơuưyAĂÂEÊIOÔƠUƯY])5/g, "$1\u0303"],
-        [/([aăâeêioôơuưyAĂÂEÊIOÔƠUƯY])6/g, "$1\u0323"]
-      ];
-      for (const [re, rep] of vniSpecial) out = out.replace(re, rep);
-      for (const [k, v] of VNI_MAP) out = out.split(k).join(v);
-      return out.normalize("NFC");
+      return raw.replace(VNI_REGEX, (m) => VNI_TO_UNI_MAP.get(m) || m).normalize("NFC");
     }
 
     if (dir === "tcvn3_to_uni") {
-      for (const [k, v] of TCVN3_PAIRS) {
-        if (k.length === 1) out = out.split(k).join(v);
+      let out = "";
+      for (const ch of raw) {
+        out += TCVN3_CHAR_MAP[ch] || ch;
       }
       return out.normalize("NFC");
     }
 
     if (dir === "uni_to_vni") {
-      return out
-        .normalize("NFC")
-        .replace(/đ/g, "d9")
-        .replace(/Đ/g, "D9");
+      let out = "";
+      for (const ch of raw.normalize("NFC")) {
+        out += UNI_TO_VNI_MAP.get(ch) || ch;
+      }
+      return out;
     }
-    return out;
+    return raw;
+  }
+
+  function splitCsvLine(line) {
+    const cols = [];
+    let cur = "";
+    let inQuotes = false;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (ch === '"') {
+        if (inQuotes && line[i + 1] === '"') {
+          cur += '"';
+          i++;
+        } else {
+          inQuotes = !inQuotes;
+        }
+      } else if (ch === "," && !inQuotes) {
+        cols.push(cur.trim());
+        cur = "";
+      } else {
+        cur += ch;
+      }
+    }
+    cols.push(cur.trim());
+    return cols;
   }
 
   function parseSimpleCsv(csvText) {
     const lines = csvText.split(/\r?\n/).filter((l) => l.trim().length > 0);
     if (!lines.length) return [];
-    const headers = lines[0].split(",").map((h) => h.trim().replace(/^"|"$/g, ""));
+    const headers = splitCsvLine(lines[0]);
     return lines.slice(1).map((line) => {
-      const cols = line.split(",").map((c) => c.trim().replace(/^"|"$/g, ""));
+      const cols = splitCsvLine(line);
       const obj = {};
       headers.forEach((h, i) => {
         obj[h || `col_${i + 1}`] = cols[i] ?? "";
@@ -901,6 +938,11 @@ window.DhpToolsManager = (function () {
     if (totpTickTimer) clearInterval(totpTickTimer);
     renderTotpVault();
     totpTickTimer = setInterval(() => {
+      if (!document.getElementById("totpVaultContainer")) {
+        clearInterval(totpTickTimer);
+        totpTickTimer = null;
+        return;
+      }
       if (currentCat === "auth") {
         renderTotpVault();
       }
@@ -1107,6 +1149,7 @@ window.DhpToolsManager = (function () {
         cv.height = h;
         const ctx = cv.getContext("2d");
         ctx.drawImage(bmp, 0, 0, w, h);
+        bmp.close();
 
         const blob = await new Promise((r) => cv.toBlob(r, mime, quality));
         const baseName = f.name.replace(/\.[^.]+$/, "");
@@ -1201,7 +1244,8 @@ window.DhpToolsManager = (function () {
       pdfFiles = [];
       thumbPagesMeta = [];
       if (pdfInput) pdfInput.value = "";
-      document.getElementById("pdfThumbnailsGrid").innerHTML = "";
+      const thumbsGrid = document.getElementById("pdfThumbnailsGrid");
+      if (thumbsGrid) thumbsGrid.innerHTML = "";
       document.getElementById("pdfExportCheckedBtn")?.classList.add("hidden");
       renderPdfFileChips();
       setPdfStatus("");

@@ -170,12 +170,17 @@ window.initSudokuGame = function () {
     loadPuzzle(puzzleIdx);
   });
 
-  window.addEventListener("keydown", (e) => {
+  if (window.initSudokuGame._onKeyDown) {
+    window.removeEventListener("keydown", window.initSudokuGame._onKeyDown);
+  }
+  const onKeyDown = (e) => {
     const panel = document.getElementById("gamePanelSudoku");
-    if (!panel || panel.classList.contains("hidden")) return;
+    if (!panel || panel.classList.contains("hidden") || !gridEl.isConnected) return;
     if (e.key >= "1" && e.key <= "9") inputNumber(Number(e.key));
     if (e.key === "Backspace" || e.key === "Delete" || e.key === "0") inputNumber(0);
-  });
+  };
+  window.initSudokuGame._onKeyDown = onKeyDown;
+  window.addEventListener("keydown", onKeyDown);
 
   loadPuzzle(0);
 };

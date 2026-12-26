@@ -58,41 +58,6 @@ window.SecondBrainManager = (function () {
     }
   }
 
-  function getSessionHeader() {
-    try {
-      const sid =
-        window.DhpApi?.getSessionId?.() ||
-        localStorage.getItem("dhp_gcal_sid") ||
-        "";
-      return sid ? { "X-Session-Id": sid } : {};
-    } catch {
-      return {};
-    }
-  }
-
-  async function apiCall(path, options = {}) {
-    if (window.DhpApi?.request) {
-      return await window.DhpApi.request(path, options);
-    }
-    const headers = {
-      "Content-Type": "application/json",
-      ...getSessionHeader(),
-      ...(options.headers || {})
-    };
-    const res = await fetch(path, {
-      ...options,
-      headers,
-      credentials: "include",
-      cache: "no-store"
-    });
-    const text = await res.text();
-    try {
-      return JSON.parse(text);
-    } catch {
-      return { ok: false, error: text || `HTTP ${res.status}` };
-    }
-  }
-
   function setAccountStatusText(text) {
     const statusEl = document.getElementById("sbAccountStatus");
     if (statusEl) {
@@ -100,12 +65,14 @@ window.SecondBrainManager = (function () {
     }
   }
 
+  function isSafeHttpUrl(raw = "") {
+    return /^https?:\/\//i.test(String(raw || "").trim());
+  }
+
   async function fetchBrainList() {
     setAccountStatusText("Đang kiểm tra tài khoản...");
     try {
-      const data = window.SecondBrainApi?.listItems
-        ? await window.SecondBrainApi.listItems()
-        : await apiCall("/api/brain");
+      const data = await window.SecondBrainApi.listItems();
 
       isAuthenticated = Boolean(data && data.authenticated);
       itemsCache = Array.isArray(data && data.items) ? data.items : [];
@@ -158,7 +125,7 @@ window.SecondBrainManager = (function () {
         const tagsHtml = (it.tags || [])
           .map((t) => `<span class="dhp-brain-tag">#${esc(t)}</span>`)
           .join("");
-        const linkHtml = it.sourceUrl
+        const linkHtml = isSafeHttpUrl(it.sourceUrl)
           ? `<a href="${esc(it.sourceUrl)}" target="_blank" rel="noopener noreferrer" style="font-size:0.78rem;color:var(--accent);font-weight:600;display:inline-block;margin-top:4px;">🔗 Xem nguồn gốc</a>`
           : "";
 
@@ -179,15 +146,15 @@ window.SecondBrainManager = (function () {
     box.querySelectorAll(".dhp-brain-del-btn").forEach((btn) => {
       btn.addEventListener("click", async () => {
         if (!window.confirm("Xóa kiến thức này khỏi Bộ não thứ 2?")) return;
-        const data = window.SecondBrainApi?.deleteItem
-          ? await window.SecondBrainApi.deleteItem(btn.dataset.brainId)
-          : await apiCall(`/api/brain/item/${encodeURIComponent(btn.dataset.brainId)}`, {
-              method: "DELETE"
-            });
-        if (data && data.ok) {
-          setFeedback("Đã xóa khỏi Bộ não thứ 2.", "success");
-          await fetchBrainList();
-          renderList(document.getElementById("dhpBrainSearchInput")?.value || "");
+        try {
+          const data = await window.SecondBrainApi.deleteItem(btn.dataset.brainId);
+          if (data && data.ok) {
+            setFeedback("Đã xóa khỏi Bộ não thứ 2.", "success");
+            await fetchBrainList();
+            renderList(document.getElementById("dhpBrainSearchInput")?.value || "");
+          }
+        } catch {
+          setFeedback("Lỗi kết nối khi xóa mục.", "error");
         }
       });
     });
@@ -241,12 +208,7 @@ window.SecondBrainManager = (function () {
         tags: []
       };
 
-      const data = window.SecondBrainApi?.ingestItem
-        ? await window.SecondBrainApi.ingestItem(payload)
-        : await apiCall("/api/brain", {
-            method: "POST",
-            body: JSON.stringify(payload)
-          });
+      const data = await window.SecondBrainApi.ingestItem(payload);
 
       if (data && data.ok && data.item) {
         if (input) input.value = "";
@@ -301,12 +263,7 @@ window.SecondBrainManager = (function () {
     sbHistory.push({ role: "user", text: message });
 
     try {
-      const data = window.SecondBrainApi?.askBrain
-        ? await window.SecondBrainApi.askBrain(message, recent)
-        : await apiCall("/api/brain/ask", {
-            method: "POST",
-            body: JSON.stringify({ question: message, history: recent })
-          });
+      const data = await window.SecondBrainApi.askBrain(message, recent);
 
       const reply =
         (data && data.reply) ||
@@ -340,14 +297,6 @@ window.SecondBrainManager = (function () {
 
     const quickForm = document.getElementById("sbQuickIngestForm");
     if (quickForm) quickForm.onsubmit = handleQuickIngestSubmit;
-
-    const quickBtn = document.getElementById("sbQuickIngestBtn");
-    if (quickBtn) {
-      quickBtn.onclick = (e) => {
-        e.preventDefault();
-        handleQuickIngestSubmit(e);
-      };
-    }
 
     const quickInput = document.getElementById("sbQuickIngestInput");
     if (quickInput) {
@@ -384,12 +333,7 @@ window.SecondBrainManager = (function () {
         manualBtn.textContent = "Đang lưu...";
 
         try {
-          const data = window.SecondBrainApi?.saveManual
-            ? await window.SecondBrainApi.saveManual({ title, sourceUrl, summary, tags })
-            : await apiCall("/api/brain", {
-                method: "POST",
-                body: JSON.stringify({ title, sourceUrl, summary, tags })
-              });
+          const data = await window.SecondBrainApi.saveManual({ title, sourceUrl, summary, tags });
 
           if (data && data.ok) {
             ["dhpBrainNewTitle", "dhpBrainNewUrl", "dhpBrainNewContent", "dhpBrainNewTags"].forEach(
@@ -404,6 +348,8 @@ window.SecondBrainManager = (function () {
           } else {
             setFeedback((data && data.error) || "Không thể lưu (hãy kiểm tra đăng nhập Google).", "error");
           }
+        } catch {
+          setFeedback("Lỗi kết nối khi lưu vào Bộ não thứ 2.", "error");
         } finally {
           manualBtn.disabled = false;
           manualBtn.textContent = "+ Lưu kiến thức";
@@ -432,5 +378,5 @@ window.SecondBrainManager = (function () {
     renderList("");
   }
 
-  return { initTab, bindSectionEvents: initTab, fetchBrainList };
+  return { initTab, fetchBrainList };
 })();

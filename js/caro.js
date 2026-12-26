@@ -519,5 +519,4 @@
   }
 
   window.initCaroGame = initCaroGame;
-  window.CaroGameManager = { init: initCaroGame };
 })();

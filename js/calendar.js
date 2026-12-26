@@ -15,9 +15,18 @@ window.GoogleCalendarManager = (function () {
   let manualCreateDraft = null;
   let liveTickTimer = null;
 
-  let checklistState = JSON.parse(localStorage.getItem("dhp_gcal_tasks") || "{}");
-  let eventDoneState = JSON.parse(localStorage.getItem("dhp_gcal_done") || "{}");
-  let eventCategoryState = JSON.parse(localStorage.getItem("dhp_gcal_category") || "{}");
+  function readJsonStorage(key) {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(key) || "{}");
+      return parsed && typeof parsed === "object" ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+
+  let checklistState = readJsonStorage("dhp_gcal_tasks");
+  let eventDoneState = readJsonStorage("dhp_gcal_done");
+  let eventCategoryState = readJsonStorage("dhp_gcal_category");
 
   function notify(msg) {
     if (typeof window.showToast === "function") window.showToast(msg);
@@ -207,8 +216,12 @@ window.GoogleCalendarManager = (function () {
 
   function addOneHour(timeStr = "09:00") {
     const [hStr, mStr] = String(timeStr).split(":");
-    const h = Math.min(23, (Number(hStr) || 9) + 1);
-    return `${String(h).padStart(2, "0")}:${String(Number(mStr) || 0).padStart(2, "0")}`;
+    const parsedH = Number.parseInt(hStr, 10);
+    const parsedM = Number.parseInt(mStr, 10);
+    const baseH = Number.isFinite(parsedH) ? parsedH : 9;
+    const baseM = Number.isFinite(parsedM) ? parsedM : 0;
+    if (baseH >= 23) return "23:59";
+    return `${String(baseH + 1).padStart(2, "0")}:${String(baseM).padStart(2, "0")}`;
   }
 
   function openManualCreate(customStartTime = "", itemType = "event") {
@@ -517,7 +530,10 @@ window.GoogleCalendarManager = (function () {
     const startDate = schedule.date || selectedDateStr || H.getTodayStr();
     const endDate = schedule.endDate || startDate;
     const startTime = H.normalizeTime(schedule.startTime, "09:00");
-    const endTime = H.normalizeTime(schedule.endTime, "10:00");
+    let endTime = H.normalizeTime(schedule.endTime, addOneHour(startTime));
+    if (endDate === startDate && endTime <= startTime) {
+      endTime = addOneHour(startTime);
+    }
     const cleanTitle = (schedule.title || "Lịch làm việc").replace(/^✅\s*/, "").trim();
     const normNew = normalizeTitle(cleanTitle);
 
@@ -569,7 +585,10 @@ window.GoogleCalendarManager = (function () {
   async function updateEvent(eventId, { title, date, startTime, endTime, description, category }) {
     const startDate = date || selectedDateStr;
     const sTime = H.normalizeTime(startTime, "09:00");
-    const eTime = H.normalizeTime(endTime, "10:00");
+    let eTime = H.normalizeTime(endTime, addOneHour(sTime));
+    if (eTime <= sTime) {
+      eTime = addOneHour(sTime);
+    }
 
     if (category) {
       eventCategoryState[eventId] = category;
@@ -656,8 +675,7 @@ window.GoogleCalendarManager = (function () {
   }
 
   function login() {
-    const cb = document.getElementById("remember60DaysCheckbox");
-    Api.login(cb ? Boolean(cb.checked) : true);
+    Api.login(true);
   }
 
   document.addEventListener("click", (e) => {
@@ -751,6 +769,11 @@ window.GoogleCalendarManager = (function () {
           date: box.querySelector(".edit-task-date-input")?.value || selectedDateStr,
           notes: box.querySelector(".edit-task-notes-input")?.value.trim() || "",
           category: box.querySelector(".edit-task-category-select")?.value || ""
+        }).then((ok) => {
+          if (!ok) {
+            saveEditTaskBtn.disabled = false;
+            saveEditTaskBtn.textContent = "Lưu thay đổi Task";
+          }
         });
       }
       return;
@@ -837,6 +860,11 @@ window.GoogleCalendarManager = (function () {
           endTime: box.querySelector(".edit-end-input")?.value,
           description: box.querySelector(".edit-desc-input")?.value.trim(),
           category: box.querySelector(".edit-category-select")?.value || ""
+        }).then((ok) => {
+          if (!ok) {
+            saveEditBtn.disabled = false;
+            saveEditBtn.textContent = "Lưu thay đổi";
+          }
         });
       }
       return;
@@ -946,47 +974,46 @@ window.GoogleCalendarManager = (function () {
   async function bindSectionEvents() {
     syncUI();
     const state = Api.getAuthState();
-    if (state.accessToken || state.isLoggedIn) {
-      await loadEvents({ skipRefresh: Boolean(state.accessToken) });
+    if (state.accessToken) {
+      await loadEvents({ skipRefresh: true });
+      return;
     }
-    Api.refreshSession({
-      onStateChange: (loggedIn) => {
+    const token = await Api.refreshSession({
+      onStateChange: () => {
         syncUI();
-        if (loggedIn) loadEvents({ skipRefresh: true });
       }
     });
+    if (token) {
+      await loadEvents({ skipRefresh: true });
+    }
+  }
+
+  function bootAuth() {
+    syncUI();
+    const st = Api.getAuthState();
+    if (!st.accessToken) {
+      Api.refreshSession({
+        onStateChange: (loggedIn) => {
+          syncUI();
+          if (loggedIn && document.getElementById("calendarEventsContainer")) {
+            loadEvents({ skipRefresh: true });
+          }
+        }
+      });
+    }
   }
 
   Api.handleRedirectParams(notify);
   if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", () => {
-      syncUI();
-      const st = Api.getAuthState();
-      if (st.accessToken || st.isLoggedIn) loadEvents({ skipRefresh: Boolean(st.accessToken) });
-      Api.refreshSession({
-        onStateChange: (loggedIn) => {
-          syncUI();
-          if (loggedIn) loadEvents({ skipRefresh: true });
-        }
-      });
-    });
+    document.addEventListener("DOMContentLoaded", bootAuth);
   } else {
-    syncUI();
-    const st = Api.getAuthState();
-    if (st.accessToken || st.isLoggedIn) loadEvents({ skipRefresh: Boolean(st.accessToken) });
-    Api.refreshSession({
-      onStateChange: (loggedIn) => {
-        syncUI();
-        if (loggedIn) loadEvents({ skipRefresh: true });
-      }
-    });
+    bootAuth();
   }
 
   return {
-    GOOGLE_CLIENT_ID: Api.GOOGLE_CLIENT_ID,
-    SCOPES: Api.SCOPES,
     login,
     logout,
+    syncUI,
     openAccountModal,
     loadEvents,
     createEvent,

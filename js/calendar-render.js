@@ -536,7 +536,7 @@ window.CalendarRenderer = (function () {
               <div class="dhp-tl-axis"><div class="dhp-tl-line"></div></div>
               <div class="dhp-free-banner">
                 <span>Trống ${H.formatDuration(gapMins)} (${endStr} – ${nextStartStr})</span>
-                <button type="button" class="dhp-quick-add-btn" data-quick-time="${endStr}">+ Thêm việc nhanh</button>
+                <button type="button" class="dhp-quick-add-btn" data-quick-time="${toInputTime(ev.endDt)}">+ Thêm việc nhanh</button>
               </div>
             </div>
           `;

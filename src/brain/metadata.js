@@ -5,10 +5,6 @@ function extractYouTubeId(rawUrl = "") {
   return m ? m[1] : "";
 }
 
-function isYouTubeUrl(rawUrl = "") {
-  return Boolean(extractYouTubeId(rawUrl));
-}
-
 function decodeHtmlEntities(str = "") {
   return String(str || "")
     .replace(/&amp;/g, "&")

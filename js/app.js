@@ -193,15 +193,7 @@
     { passive: true }
   );
 
-  function showToast(msg) {
-    const el = document.getElementById("toastNotice");
-    if (!el) return;
-    el.textContent = msg;
-    el.classList.add("show");
-    clearTimeout(showToast._t);
-    showToast._t = setTimeout(() => el.classList.remove("show"), 2600);
-  }
-  window.showToast = showToast;
+  const showToast = (msg) => window.showToast?.(msg);
 
   function isMobileViewport() {
     return window.innerWidth <= 768;
@@ -326,9 +318,6 @@
       if (typeof window.initCaroGame === "function") {
         window.initCaroGame();
         initializedSubGames.add("caro");
-      } else if (window.CaroGameManager?.init) {
-        window.CaroGameManager.init();
-        initializedSubGames.add("caro");
       }
     } else if (gameKey === "chess") {
       if (typeof window.initChessGame === "function") {
@@ -403,7 +392,6 @@
 
     if (targetTab === "about") {
       startTypewriter();
-      window.AiChatManager?.bindSectionEvents?.();
       window.GoogleCalendarManager?.bindSectionEvents?.();
     } else if (targetTab === "work") {
       window.initWorkSection?.();
@@ -516,9 +504,13 @@
     }
   });
 
+  let initialThemeSource = "auto";
+  try {
+    if (localStorage.getItem(THEME_SOURCE_KEY) === "manual") initialThemeSource = "manual";
+  } catch {}
   const initialTheme = getSavedTheme();
   ensureGlobalSkyBackdrop(initialTheme);
-  applyTheme(initialTheme, false, "auto");
+  applyTheme(initialTheme, false, initialThemeSource);
   startAutoClockThemeSync();
   syncLangControls(window.DhpI18n?.getLang?.() || "vi");
   initMobileMenu();

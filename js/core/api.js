@@ -1,6 +1,10 @@
 window.DhpApi = (function () {
   function getSessionId() {
-    return localStorage.getItem("dhp_gcal_sid") || "";
+    try {
+      return localStorage.getItem("dhp_gcal_sid") || "";
+    } catch {
+      return "";
+    }
   }
 
   function getAuthHeaders(extra = {}) {
@@ -19,7 +23,12 @@ window.DhpApi = (function () {
       ...options,
       headers
     });
-    return res.json();
+    const text = await res.text();
+    try {
+      return JSON.parse(text);
+    } catch {
+      return { ok: false, error: text || `HTTP ${res.status}` };
+    }
   }
 
   return { getSessionId, getAuthHeaders, request };

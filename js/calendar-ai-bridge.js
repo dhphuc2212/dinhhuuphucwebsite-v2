@@ -49,13 +49,25 @@ window.CalendarAiBridge = (function () {
         return { ok, message: ok ? "Đã thêm vào Google Tasks" : "Không thể thêm Task" };
       }
 
+      const taskSearchDate = schedule.targetDate || schedule.date || ctx.getSelectedDate();
+      if (ctx.getSelectedDate() !== taskSearchDate) {
+        await ctx.selectAndLoadDate(taskSearchDate);
+      } else if ((ctx.getCachedTasks ? ctx.getCachedTasks() : []).length === 0) {
+        await ctx.loadEvents();
+      }
+
       const tasks = ctx.getCachedTasks ? ctx.getCachedTasks() : [];
       const matchedTask = findBestMatch(
         tasks.map((t) => ({ ...t, summary: t.title })),
         schedule.targetTitle || schedule.title
       );
 
-      if (action === "update" && matchedTask) {
+      if (!matchedTask) {
+        ctx.notify("Không tìm thấy Task phù hợp để thực hiện thao tác.");
+        return { ok: false, message: "Không tìm thấy Task khớp tên" };
+      }
+
+      if (action === "update") {
         const ok = await ctx.taskActions.updateTaskItem(matchedTask.id, {
           title: schedule.title || matchedTask.title,
           date: schedule.date || undefined,
@@ -64,15 +76,17 @@ window.CalendarAiBridge = (function () {
         return { ok, message: ok ? "Đã cập nhật Google Tasks" : "Lỗi cập nhật Task" };
       }
 
-      if (action === "complete" && matchedTask) {
+      if (action === "complete") {
         await ctx.taskActions.toggleTaskDone(matchedTask.id, typeof schedule.done === "boolean" ? schedule.done : true);
         return { ok: true, message: "Đã cập nhật trạng thái Google Tasks" };
       }
 
-      if (action === "delete" && matchedTask) {
+      if (action === "delete") {
         const ok = await ctx.taskActions.deleteTaskSilent(matchedTask.id, matchedTask.title);
         return { ok, message: ok ? "Đã xóa Task" : "Lỗi xóa Task" };
       }
+
+      return { ok: false, message: "Hành động không hỗ trợ" };
     }
 
     if (action === "create") {
@@ -108,14 +122,16 @@ window.CalendarAiBridge = (function () {
     }
 
     if (action === "update") {
-      const oldStart = new Date(matched.start.dateTime);
-      const oldEnd = new Date(matched.end.dateTime);
+      const hasDateTime = Boolean(matched.start?.dateTime);
+      const oldStart = hasDateTime ? new Date(matched.start.dateTime) : null;
+      const oldEnd = matched.end?.dateTime ? new Date(matched.end.dateTime) : null;
+      const fallbackDate = oldStart ? R.toInputDate(oldStart) : (matched.start?.date || searchDate);
       const cleanOldTitle = (matched.summary || "").replace(/^✅\s*/, "");
       const ok = await ctx.updateEvent(matched.id, {
         title: schedule.title || cleanOldTitle,
-        date: schedule.date || R.toInputDate(oldStart),
-        startTime: schedule.startTime || R.toInputTime(oldStart),
-        endTime: schedule.endTime || R.toInputTime(oldEnd),
+        date: schedule.date || fallbackDate,
+        startTime: schedule.startTime || (oldStart ? R.toInputTime(oldStart) : "09:00"),
+        endTime: schedule.endTime || (oldEnd ? R.toInputTime(oldEnd) : "10:00"),
         description: schedule.description !== undefined ? schedule.description : matched.description || ""
       });
       return { ok, message: ok ? "Đã cập nhật trên Google Calendar" : "Lỗi cập nhật lịch" };

@@ -1,8 +1,4 @@
 window.CalendarApi = (function () {
-  const GOOGLE_CLIENT_ID = "645926964017-6hqgk9jf1umh6qu1tc6vu0ec5c233pta.apps.googleusercontent.com";
-  const SCOPES =
-    "https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/tasks https://www.googleapis.com/auth/drive.appdata https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/userinfo.profile";
-
   let sessionId = localStorage.getItem("dhp_gcal_sid") || "";
   let accessToken = "";
   let userEmail = localStorage.getItem("dhp_gcal_email") || "";
@@ -60,6 +56,14 @@ window.CalendarApi = (function () {
     }, delayMs);
   }
 
+  const TERMINAL_AUTH_REASONS = new Set([
+    "session_expired",
+    "missing_refresh_token",
+    "invalid_grant",
+    "expired",
+    "revoked"
+  ]);
+
   async function refreshSession({ onStateChange, retryCount = 0 } = {}) {
     if (ongoingRefreshPromise) return ongoingRefreshPromise;
 
@@ -96,7 +100,7 @@ window.CalendarApi = (function () {
           return refreshSession({ onStateChange, retryCount: retryCount + 1 });
         }
 
-        if (data.reason === "expired" || data.reason === "revoked") {
+        if (TERMINAL_AUTH_REASONS.has(data.reason) || (data.reason === "session_not_found" && retryCount >= 2)) {
           clearAuth();
           if (typeof onStateChange === "function") onStateChange(false);
         }
@@ -232,8 +236,6 @@ window.CalendarApi = (function () {
   }
 
   return {
-    GOOGLE_CLIENT_ID,
-    SCOPES,
     getAuthState,
     setUserProfile,
     refreshSession,

@@ -168,6 +168,7 @@ export async function handleChatHistoryRoutes(pathname, request, env, url) {
               role: m.role === "user" ? "user" : "bot",
               text: String(m.text || "").slice(0, 12000),
               schedule: m.schedule || null,
+              schedules: Array.isArray(m.schedules) ? m.schedules.slice(0, 20) : null,
               ts: m.ts || new Date().toISOString()
             }))
           : []

@@ -821,5 +821,4 @@
   }
 
   window.initChessGame = initChessGame;
-  window.ChessGameManager = { init: initChessGame };
 })();

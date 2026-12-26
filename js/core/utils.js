@@ -32,31 +32,7 @@ window.DhpUtils = (function () {
     }, 3000);
   }
 
-  function downloadVCard() {
-    const vcard = [
-      "BEGIN:VCARD",
-      "VERSION:3.0",
-      "N:Đinh;Hữu Phúc;;;",
-      "FN:Đinh Hữu Phúc",
-      "EMAIL;TYPE=INTERNET:dhphuc2212@dinhhuuphuc.com",
-      "URL:https://zalo.me/0983533945",
-      "ADR;TYPE=HOME:;;Hòa Bình;TP. Hồ Chí Minh;;;Việt Nam",
-      "END:VCARD"
-    ].join("\r\n");
-
-    const blob = new Blob([vcard], { type: "text/vcard;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "Dinh_Huu_Phuc.vcf";
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    URL.revokeObjectURL(url);
-    showToast("Đã tải danh bạ Đinh Hữu Phúc (.vcf)!");
-  }
-
-  return { escapeHtml, formatIsoToDmy, getTodayIso, getTimezone, showToast, downloadVCard };
+  return { escapeHtml, formatIsoToDmy, getTodayIso, getTimezone, showToast };
 })();
 
 window.showToast = window.DhpUtils.showToast;

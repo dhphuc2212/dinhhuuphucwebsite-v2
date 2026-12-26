@@ -117,12 +117,18 @@ window.ChatHistoryManager = (function () {
     return found;
   }
 
-  function appendMessageToActive(role, text, schedule = null) {
+  function appendMessageToActive(role, text, scheduleOrList = null) {
     const thread = getActiveThread();
+    const list = Array.isArray(scheduleOrList)
+      ? scheduleOrList.filter(Boolean)
+      : scheduleOrList
+      ? [scheduleOrList]
+      : [];
     thread.messages.push({
       role,
       text,
-      schedule: schedule || null,
+      schedule: list[0] || null,
+      schedules: list.length > 0 ? list : null,
       ts: new Date().toISOString()
     });
     thread.updatedAt = new Date().toISOString();

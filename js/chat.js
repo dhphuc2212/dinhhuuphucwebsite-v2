@@ -84,7 +84,6 @@
     if (!card || !messagesBox || !form) return null;
 
     ensureMultilineChatInput(input);
-    card.querySelector("#aiHistoryBar")?.remove();
 
     let workspace = card.querySelector("#aiChatWorkspace");
     if (!workspace) {
@@ -333,7 +332,7 @@
       html += `
         <div class="dhp-brain-saved-pill" style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;border-radius:10px;margin-top:6px;">
           <span>🧠 Đã lưu vào Bộ não thứ 2: <strong>${esc(savedMemory.title)}</strong></span>
-          <button type="button" class="btn btn-outline btn-sm dhp-open-brain-btn">Xem kho</button>
+          <button type="button" class="btn btn-outline btn-sm dhp-open-brain-btn" data-tab="brain">Xem kho</button>
         </div>
       `;
     }
@@ -448,7 +447,7 @@
       const savedMemory = data.savedMemory || null;
 
       if (History) {
-        History.appendMessageToActive("bot", replyText, schedulesList[0] || null);
+        History.appendMessageToActive("bot", replyText, schedulesList.length > 0 ? schedulesList : null);
         ensureHistoryToolbar();
       }
 

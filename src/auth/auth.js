@@ -5,10 +5,19 @@ const GOOGLE_CLIENT_ID = "645926964017-6hqgk9jf1umh6qu1tc6vu0ec5c233pta.apps.goo
 const CALENDAR_SCOPES = [
   "https://www.googleapis.com/auth/calendar.events",
   "https://www.googleapis.com/auth/tasks",
+  "https://www.googleapis.com/auth/drive.appdata",
   "https://www.googleapis.com/auth/userinfo.email",
   "https://www.googleapis.com/auth/userinfo.profile"
 ].join(" ");
 const SIXTY_DAYS_SEC = 60 * 24 * 60 * 60;
+
+function escapeHtml(str = "") {
+  return String(str)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
 
 function buildSessionCookie(sid, maxAgeSec, remember60, isProdDomain) {
   const expiresDate = new Date(Date.now() + maxAgeSec * 1000).toUTCString();
@@ -102,8 +111,8 @@ export async function handleAuthRoutes(pathname, request, env, url) {
       return new Response(
         `<!doctype html><html lang="vi"><body style="font-family:sans-serif;padding:24px;">
           <h3>Lỗi đổi token Google (${tokenRes.status})</h3>
-          <pre>${JSON.stringify(tokenData, null, 2)}</pre>
-          <p>redirect_uri đang gửi: <b>${redirectUri}</b></p>
+          <pre>${escapeHtml(JSON.stringify(tokenData, null, 2))}</pre>
+          <p>redirect_uri đang gửi: <b>${escapeHtml(redirectUri)}</b></p>
           <a href="/">Quay lại trang chủ</a>
         </body></html>`,
         { status: 400, headers: { "Content-Type": "text/html; charset=UTF-8" } }
