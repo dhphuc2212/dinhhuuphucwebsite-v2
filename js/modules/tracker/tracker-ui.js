@@ -337,22 +337,15 @@ window.DhpTrackerUI = (function () {
             </div>
           </div>
 
-          <div class="tracker-form-grid-2">
-            <div class="tracker-field">
-              <label for="trkCycle">Chu kỳ lặp lại</label>
-              <select id="trkCycle">
-                <option value="once" ${curCycle === "once" ? "selected" : ""}>1 lần (Không lặp — PO / Chứng từ)</option>
-                <option value="weekly" ${curCycle === "weekly" ? "selected" : ""}>Hàng tuần</option>
-                <option value="monthly" ${curCycle === "monthly" ? "selected" : ""}>Hàng tháng</option>
-                <option value="quarterly" ${curCycle === "quarterly" ? "selected" : ""}>Hàng quý (3 tháng)</option>
-                <option value="yearly" ${curCycle === "yearly" ? "selected" : ""}>Hàng năm</option>
-                <option value="custom_days" ${curCycle === "custom_days" ? "selected" : ""}>Tùy chỉnh theo số ngày</option>
-              </select>
-            </div>
-            <div class="tracker-field" id="trkIntervalWrap">
-              <label for="trkInterval">Hệ số lặp (VD: 1, 2, 30)</label>
-              <input type="number" id="trkInterval" min="1" max="365" value="${esc(item?.cycleInterval || 1)}" />
-            </div>
+          <div class="tracker-field">
+            <label for="trkCycle">Chu kỳ lặp lại</label>
+            <select id="trkCycle">
+              <option value="once" ${curCycle === "once" ? "selected" : ""}>1 lần (Không lặp — PO / Chứng từ)</option>
+              <option value="weekly" ${curCycle === "weekly" ? "selected" : ""}>Hàng tuần</option>
+              <option value="monthly" ${curCycle === "monthly" ? "selected" : ""}>Hàng tháng</option>
+              <option value="quarterly" ${curCycle === "quarterly" ? "selected" : ""}>Hàng quý (3 tháng)</option>
+              <option value="yearly" ${curCycle === "yearly" ? "selected" : ""}>Hàng năm</option>
+            </select>
           </div>
 
           <div class="tracker-form-grid-2">
@@ -417,7 +410,7 @@ window.DhpTrackerUI = (function () {
         currency: modal.querySelector("#trkCurrency")?.value || "VND",
         remindDaysBefore: Number(modal.querySelector("#trkRemind")?.value ?? 3),
         billingCycle: cycleSel?.value || "monthly",
-        cycleInterval: Number(modal.querySelector("#trkInterval")?.value || 1),
+        cycleInterval: 1,
         docCode: modal.querySelector("#trkDocCode")?.value.trim() || "",
         vendor: modal.querySelector("#trkVendor")?.value.trim() || "",
         notes: modal.querySelector("#trkNotes")?.value.trim() || "",

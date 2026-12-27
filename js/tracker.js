@@ -17,30 +17,6 @@ window.DhpTrackerManager = (function () {
     else if (typeof window.showToast === "function") window.showToast(msg);
   };
 
-  function updateAutoSyncStatus(state = "idle") {
-    const el = document.getElementById("trackerAutoSyncStatus");
-    if (!el) return;
-    if (!isAuthenticated) {
-      el.classList.add("hidden");
-      return;
-    }
-    el.classList.remove("hidden");
-    if (state === "syncing") {
-      el.textContent = "🔄 Đang tự đồng bộ KV & Calendar...";
-      return;
-    }
-    if (lastSyncAtMs > 0) {
-      const timeStr = new Date(lastSyncAtMs).toLocaleTimeString("vi-VN", {
-        hour: "2-digit",
-        minute: "2-digit",
-        second: "2-digit"
-      });
-      el.textContent = `🟢 Tự đồng bộ mỗi 60s • Cập nhật ${timeStr}`;
-    } else {
-      el.textContent = "🟢 Tự đồng bộ mỗi 60s";
-    }
-  }
-
   function render() {
     window.DhpTrackerUI?.renderList?.({
       items,
@@ -49,7 +25,6 @@ window.DhpTrackerManager = (function () {
       kindFilter,
       handlers: { onAction: handleItemAction }
     });
-    updateAutoSyncStatus(isSyncing ? "syncing" : "idle");
   }
 
   function refreshMainCalendarSilently() {
@@ -113,7 +88,6 @@ window.DhpTrackerManager = (function () {
   async function syncWithCalendar({ silent = false, pullKv = true } = {}) {
     if (isSyncing || !isAuthenticated) return;
     isSyncing = true;
-    updateAutoSyncStatus("syncing");
 
     const syncBtn = document.getElementById("trackerSyncCalBtn");
     if (syncBtn && !silent) {
@@ -165,7 +139,6 @@ window.DhpTrackerManager = (function () {
         notify(`🔄 Đồng bộ 2 chiều xong: ${msgs.join(", ")}.`);
       } else {
         if (kvChanged) render();
-        else updateAutoSyncStatus("idle");
         if (!silent) {
           notify("✅ Đã đồng bộ xong với Cloudflare KV & Google Calendar.");
         }
@@ -174,7 +147,6 @@ window.DhpTrackerManager = (function () {
       if (!silent) notify("Lỗi đồng bộ 2 chiều với Google Calendar.");
     } finally {
       isSyncing = false;
-      updateAutoSyncStatus("idle");
       if (syncBtn && !silent) {
         syncBtn.disabled = false;
         syncBtn.textContent = "🔄 Đồng bộ ngay";
