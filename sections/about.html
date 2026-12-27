@@ -154,13 +154,14 @@
         <div class="section-eyebrow">04 / THEO DÕI SUBSCRIPTION & HẠN CHỨNG TỪ</div>
         <h3 class="card-title">Đếm ngược Gia hạn & Hạn giao hàng PO</h3>
         <p class="tracker-sub">
-          Tối giản theo phong cách Tilla — lưu trực tiếp trên Cloudflare KV theo tài khoản Google, đồng bộ 2 chiều với Google Calendar và dùng AI đọc hạn giao hàng từ PO (tự nhắc trước 3 ngày).
+          Tối giản theo phong cách Tilla — lưu trên Cloudflare KV theo tài khoản Google, tự động đồng bộ 2 chiều với Google Calendar mỗi 60 giây và dùng AI đọc hạn giao hàng từ PO (tự nhắc trước 3 ngày).
         </p>
+        <div id="trackerAutoSyncStatus" class="tracker-autosync-status hidden"></div>
       </div>
 
       <div class="tracker-header-actions" id="trackerHeaderActions">
         <button type="button" id="trackerPoAiBtn" class="btn btn-outline btn-sm">✨ AI đọc PO</button>
-        <button type="button" id="trackerSyncCalBtn" class="btn btn-outline btn-sm">🔄 Đồng bộ Calendar</button>
+        <button type="button" id="trackerSyncCalBtn" class="btn btn-outline btn-sm" title="Ép đồng bộ ngay với KV & Google Calendar">🔄 Đồng bộ ngay</button>
         <button type="button" id="trackerAddBtn" class="btn btn-primary btn-sm">+ Thêm mục</button>
       </div>
     </div>

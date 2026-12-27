@@ -1,16 +1,45 @@
 window.DhpTrackerManager = (function () {
-  // Strictly in-memory state — synced directly with Cloudflare KV by Google email (zero localStorage)
+  const AUTO_SYNC_INTERVAL_MS = 60 * 1000;
+  const FOCUS_SYNC_MIN_GAP_MS = 12 * 1000;
+
+  // Strictly in-memory state — synced directly with Cloudflare KV by Google email (no browser storage)
   let items = [];
   let isAuthenticated = false;
   let statusFilter = "active";
   let kindFilter = "all";
   let isSyncing = false;
-  let authListenerBound = false;
+  let globalListenersBound = false;
+  let autoSyncTimer = null;
+  let lastSyncAtMs = 0;
 
   const notify = (msg) => {
     if (window.DhpUtils?.showToast) window.DhpUtils.showToast(msg);
     else if (typeof window.showToast === "function") window.showToast(msg);
   };
+
+  function updateAutoSyncStatus(state = "idle") {
+    const el = document.getElementById("trackerAutoSyncStatus");
+    if (!el) return;
+    if (!isAuthenticated) {
+      el.classList.add("hidden");
+      return;
+    }
+    el.classList.remove("hidden");
+    if (state === "syncing") {
+      el.textContent = "🔄 Đang tự đồng bộ KV & Calendar...";
+      return;
+    }
+    if (lastSyncAtMs > 0) {
+      const timeStr = new Date(lastSyncAtMs).toLocaleTimeString("vi-VN", {
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit"
+      });
+      el.textContent = `🟢 Tự đồng bộ mỗi 60s • Cập nhật ${timeStr}`;
+    } else {
+      el.textContent = "🟢 Tự đồng bộ mỗi 60s";
+    }
+  }
 
   function render() {
     window.DhpTrackerUI?.renderList?.({
@@ -20,6 +49,7 @@ window.DhpTrackerManager = (function () {
       kindFilter,
       handlers: { onAction: handleItemAction }
     });
+    updateAutoSyncStatus(isSyncing ? "syncing" : "idle");
   }
 
   function refreshMainCalendarSilently() {
@@ -28,26 +58,63 @@ window.DhpTrackerManager = (function () {
     }
   }
 
+  function canRunBackgroundSync() {
+    if (!isAuthenticated || isSyncing) return false;
+    if (document.visibilityState !== "visible") return false;
+    if (!document.getElementById("subscriptionTrackerSection")) return false;
+    // Pause background DOM refresh while user is editing inside a modal
+    if (document.getElementById("dhpTrackerItemModal") || document.getElementById("dhpTrackerPoModal")) {
+      return false;
+    }
+    return true;
+  }
+
+  function stopAutoSyncTimer() {
+    if (autoSyncTimer) {
+      clearInterval(autoSyncTimer);
+      autoSyncTimer = null;
+    }
+  }
+
+  function ensureAutoSyncTimer() {
+    stopAutoSyncTimer();
+    if (!isAuthenticated) return;
+    autoSyncTimer = setInterval(() => {
+      if (canRunBackgroundSync()) {
+        syncWithCalendar({ silent: true, pullKv: true });
+      }
+    }, AUTO_SYNC_INTERVAL_MS);
+  }
+
   async function fetchFromKv({ autoReconcile = true } = {}) {
     try {
       const res = await window.DhpTrackerApi.list();
       isAuthenticated = Boolean(res && res.authenticated);
       items = Array.isArray(res?.items) ? res.items : [];
+      if (isAuthenticated) {
+        lastSyncAtMs = Date.now();
+        ensureAutoSyncTimer();
+      } else {
+        stopAutoSyncTimer();
+      }
       render();
 
       if (isAuthenticated && autoReconcile && items.length > 0) {
-        await syncWithCalendar({ silent: true });
+        await syncWithCalendar({ silent: true, pullKv: false });
       }
     } catch {
       isAuthenticated = false;
       items = [];
+      stopAutoSyncTimer();
       render();
     }
   }
 
-  async function syncWithCalendar({ silent = false } = {}) {
+  async function syncWithCalendar({ silent = false, pullKv = true } = {}) {
     if (isSyncing || !isAuthenticated) return;
     isSyncing = true;
+    updateAutoSyncStatus("syncing");
+
     const syncBtn = document.getElementById("trackerSyncCalBtn");
     if (syncBtn && !silent) {
       syncBtn.disabled = true;
@@ -55,9 +122,32 @@ window.DhpTrackerManager = (function () {
     }
 
     try {
+      let kvChanged = false;
+      if (pullKv) {
+        const kvLatest = await window.DhpTrackerApi.list();
+        if (kvLatest?.authenticated === false) {
+          isAuthenticated = false;
+          items = [];
+          stopAutoSyncTimer();
+          render();
+          return;
+        }
+        if (kvLatest && Array.isArray(kvLatest.items)) {
+          const prevSig = JSON.stringify(items);
+          const nextSig = JSON.stringify(kvLatest.items);
+          if (prevSig !== nextSig) {
+            items = kvLatest.items;
+            kvChanged = true;
+          }
+        }
+      }
+
       const Cal = window.DhpTrackerCalendar;
       const result = await Cal.reconcileFromCalendar(items);
+      lastSyncAtMs = Date.now();
+
       if (!result.ok) {
+        if (kvChanged) render();
         if (!silent) notify("Chưa thể kết nối Google Calendar (hãy thử làm mới phiên đăng nhập).");
         return;
       }
@@ -66,22 +156,28 @@ window.DhpTrackerManager = (function () {
         const kvRes = await window.DhpTrackerApi.syncBatch(result.updates);
         if (kvRes?.ok && Array.isArray(kvRes.items)) {
           items = kvRes.items;
-          render();
         }
+        render();
+        refreshMainCalendarSilently();
         const msgs = [];
         if (result.modifiedCount > 0) msgs.push(`cập nhật ${result.modifiedCount} mục từ Calendar`);
         if (result.unlinkedCount > 0) msgs.push(`${result.unlinkedCount} mục mất liên kết Calendar`);
         notify(`🔄 Đồng bộ 2 chiều xong: ${msgs.join(", ")}.`);
-      } else if (!silent) {
-        notify("✅ Đã kiểm tra — tất cả mục đều đang đồng bộ với Google Calendar.");
+      } else {
+        if (kvChanged) render();
+        else updateAutoSyncStatus("idle");
+        if (!silent) {
+          notify("✅ Đã đồng bộ xong với Cloudflare KV & Google Calendar.");
+        }
       }
     } catch {
       if (!silent) notify("Lỗi đồng bộ 2 chiều với Google Calendar.");
     } finally {
       isSyncing = false;
+      updateAutoSyncStatus("idle");
       if (syncBtn && !silent) {
         syncBtn.disabled = false;
-        syncBtn.textContent = "🔄 Đồng bộ Calendar";
+        syncBtn.textContent = "🔄 Đồng bộ ngay";
       }
     }
   }
@@ -333,18 +429,32 @@ window.DhpTrackerManager = (function () {
       });
     });
 
-    if (!authListenerBound) {
-      authListenerBound = true;
+    if (!globalListenersBound) {
+      globalListenersBound = true;
       window.addEventListener("dhp:auth-updated", (e) => {
         const loggedIn = Boolean(e?.detail?.isLoggedIn);
         if (!loggedIn) {
           isAuthenticated = false;
           items = [];
+          lastSyncAtMs = 0;
+          stopAutoSyncTimer();
           render();
         } else if (document.getElementById("subscriptionTrackerSection")) {
           fetchFromKv({ autoReconcile: true });
         }
       });
+
+      const maybeSyncOnReturn = () => {
+        if (!canRunBackgroundSync()) return;
+        if (Date.now() - lastSyncAtMs >= FOCUS_SYNC_MIN_GAP_MS) {
+          syncWithCalendar({ silent: true, pullKv: true });
+        }
+      };
+
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "visible") maybeSyncOnReturn();
+      });
+      window.addEventListener("focus", maybeSyncOnReturn);
     }
 
     syncTabButtons();
