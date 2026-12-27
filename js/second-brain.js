@@ -1,9 +1,14 @@
 window.SecondBrainManager = (function () {
+  const MAX_MEDIA_BYTES = 10 * 1024 * 1024; // ~10MB limit for Worker inline multimodal payload
+
   let itemsCache = [];
   let sbHistory = [];
   let isAuthenticated = false;
   let isSending = false;
   let isIngesting = false;
+  let activeCategory = "all";
+  let pendingMedia = null; // { base64, mimeType, fileName, size }
+  let pendingCaptured = null; // { sourceUrl, title, category, capturedText }
 
   const esc = (s) =>
     window.DhpUtils?.escapeHtml
@@ -30,55 +35,144 @@ window.SecondBrainManager = (function () {
     if (!fb) {
       fb = document.createElement("div");
       fb.id = "sbIngestFeedback";
-      fb.style.cssText =
-        "margin-top:8px;padding:8px 11px;border-radius:8px;font-size:0.82rem;font-weight:600;display:none;";
+      fb.className = "sb-feedback-box";
       form.appendChild(fb);
     }
 
     if (!msg) {
-      fb.style.display = "none";
+      fb.classList.add("hidden");
       fb.textContent = "";
       return;
     }
 
-    fb.style.display = "block";
+    fb.classList.remove("hidden", "is-error", "is-success", "is-info");
+    fb.classList.add(type === "error" ? "is-error" : type === "success" ? "is-success" : "is-info");
     fb.textContent = msg;
-    if (type === "error") {
-      fb.style.background = "rgba(244, 63, 94, 0.14)";
-      fb.style.color = "#e11d48";
-      fb.style.border = "1px solid rgba(244, 63, 94, 0.35)";
-    } else if (type === "success") {
-      fb.style.background = "rgba(16, 185, 129, 0.14)";
-      fb.style.color = "#059669";
-      fb.style.border = "1px solid rgba(16, 185, 129, 0.35)";
-    } else {
-      fb.style.background = "rgba(56, 189, 248, 0.12)";
-      fb.style.color = "#0284c7";
-      fb.style.border = "1px solid rgba(56, 189, 248, 0.3)";
-    }
   }
 
   function setAccountStatusText(text) {
     const statusEl = document.getElementById("sbAccountStatus");
-    if (statusEl) {
-      statusEl.textContent = text;
-    }
+    if (statusEl) statusEl.textContent = text;
   }
 
   function isSafeHttpUrl(raw = "") {
     return /^https?:\/\//i.test(String(raw || "").trim());
   }
 
+  function formatBytes(bytes = 0) {
+    if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+    return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  }
+
+  function renderMediaChip() {
+    const chip = document.getElementById("sbMediaPreviewChip");
+    if (!chip) return;
+    if (!pendingMedia) {
+      chip.classList.add("hidden");
+      chip.innerHTML = "";
+      return;
+    }
+    const icon = pendingMedia.mimeType.startsWith("image/")
+      ? "🖼️"
+      : pendingMedia.mimeType.startsWith("audio/")
+      ? "🎙️"
+      : pendingMedia.mimeType.startsWith("video/")
+      ? "🎬"
+      : "📄";
+    chip.classList.remove("hidden");
+    chip.innerHTML = `
+      <span>${icon} <strong>${esc(pendingMedia.fileName)}</strong> (${formatBytes(pendingMedia.size)})</span>
+      <button type="button" id="sbClearMediaBtn" aria-label="Gỡ tệp đính kèm">✕</button>
+    `;
+    chip.querySelector("#sbClearMediaBtn")?.addEventListener("click", () => {
+      pendingMedia = null;
+      const inp = document.getElementById("sbMediaFileInput");
+      if (inp) inp.value = "";
+      renderMediaChip();
+    });
+  }
+
+  function attachMediaFile(file) {
+    if (!file) return;
+    const allowed = /^(image\/(png|jpeg|webp)|audio\/|video\/(mp4|webm)|application\/pdf)$/i;
+    if (!allowed.test(file.type || "")) {
+      setFeedback(`Định dạng tệp chưa hỗ trợ (${file.type || file.name}). Hãy chọn Ảnh, Audio, Video MP4/WebM hoặc PDF.`, "error");
+      return;
+    }
+    if (file.size > MAX_MEDIA_BYTES) {
+      setFeedback(`Tệp quá lớn (${formatBytes(file.size)}). Vui lòng chọn tệp ≤ 10MB để AI phân tích trực tiếp.`, "error");
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = String(reader.result || "");
+      const base64 = dataUrl.includes(",") ? dataUrl.split(",")[1] : dataUrl;
+      pendingMedia = {
+        base64,
+        mimeType: file.type,
+        fileName: file.name || `capture_${Date.now()}.${(file.type.split("/")[1] || "bin").replace("jpeg", "jpg")}`,
+        size: file.size
+      };
+      renderMediaChip();
+      setFeedback(`Đã đính kèm ${pendingMedia.fileName} — bấm "Gửi AI phân tích & lưu" để Gemini xử lý.`, "info");
+    };
+    reader.readAsDataURL(file);
+  }
+
+  async function runHealthCheck() {
+    const btn = document.getElementById("sbHealthCheckBtn");
+    const out = document.getElementById("sbHealthResult");
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "Đang kiểm tra...";
+    }
+    if (out) {
+      out.classList.remove("hidden", "is-ok", "is-fail");
+      out.textContent = "Đang ping song song Gemini API & Cloudflare KV...";
+    }
+
+    try {
+      const data = await window.SecondBrainApi.checkHealth();
+      const gOk = Boolean(data?.gemini?.ok);
+      const kOk = Boolean(data?.kv?.ok);
+      const gLabel = gOk
+        ? `✅ Gemini (${data.gemini.latencyMs}ms)`
+        : `❌ Gemini (${data?.gemini?.error || "Lỗi"})`;
+      const kLabel = kOk
+        ? `✅ KV (${data.kv.latencyMs}ms)`
+        : `❌ KV (${data?.kv?.error || "Lỗi"})`;
+
+      if (out) {
+        out.classList.remove("hidden");
+        out.classList.toggle("is-ok", gOk && kOk);
+        out.classList.toggle("is-fail", !(gOk && kOk));
+        out.textContent = `${gLabel} • ${kLabel}`;
+      }
+      setFeedback(`${gLabel} • ${kLabel}`, gOk && kOk ? "success" : "error");
+    } catch {
+      if (out) {
+        out.classList.remove("hidden");
+        out.classList.add("is-fail");
+        out.textContent = "❌ Không gọi được /api/brain/health";
+      }
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = "⚡ Kiểm tra Gemini & KV";
+      }
+    }
+  }
+
   async function fetchBrainList() {
     setAccountStatusText("Đang kiểm tra tài khoản...");
     try {
       const data = await window.SecondBrainApi.listItems();
-
       isAuthenticated = Boolean(data && data.authenticated);
       itemsCache = Array.isArray(data && data.items) ? data.items : [];
 
       if (isAuthenticated) {
-        setAccountStatusText(`☁️ Đồng bộ: ${data.email || "Google"}`);
+        setAccountStatusText(`☁️ Đồng bộ KV: ${data.email || "Google"}`);
       } else {
         setAccountStatusText("Chưa đăng nhập Google");
       }
@@ -101,23 +195,30 @@ window.SecondBrainManager = (function () {
     if (!box) return;
 
     if (!isAuthenticated) {
-      box.innerHTML = `<div class="calendar-empty-state">Hãy nhấn <strong>Đăng nhập Google</strong> ở góc trên để lưu và đồng bộ Bộ Não Thứ 2 của riêng bạn.</div>`;
+      box.innerHTML = `<div class="calendar-empty-state">Hãy nhấn <strong>Đăng nhập Google</strong> ở góc trên để lưu và đồng bộ Bộ Não Thứ 2 trên Cloudflare KV của riêng bạn.</div>`;
       return;
     }
 
     const kw = keyword.toLowerCase().trim();
-    const filtered = kw
-      ? itemsCache.filter((it) =>
-          `${it.title || ""} ${it.preview || ""} ${(it.tags || []).join(" ")}`
-            .toLowerCase()
-            .includes(kw)
-        )
-      : itemsCache;
+    const filtered = itemsCache.filter((it) => {
+      const cat = String(it.category || "idea").toLowerCase();
+      if (activeCategory !== "all" && cat !== activeCategory) return false;
+      if (!kw) return true;
+      return `${it.title || ""} ${it.preview || ""} ${cat} ${(it.tags || []).join(" ")}`
+        .toLowerCase()
+        .includes(kw);
+    });
 
     if (filtered.length === 0) {
-      box.innerHTML = `<div class="calendar-empty-state">Kho tri thức đang trống. Hãy dán link YouTube/Facebook hoặc nội dung vào khung phía trên để lưu thông tin nhé!</div>`;
+      box.innerHTML = `<div class="calendar-empty-state">${
+        itemsCache.length === 0
+          ? "Kho tri thức đang trống. Hãy nhập ý tưởng, dán link YouTube/TikTok/Web hoặc dùng Bookmarklet Facebook/TikTok để lưu!"
+          : "Không có mục nào khớp với bộ lọc hiện tại."
+      }</div>`;
       return;
     }
+
+    const getBadge = window.SecondBrainDetailModal?.getCategoryBadge || ((c) => c);
 
     box.innerHTML = filtered
       .map((it) => {
@@ -126,22 +227,49 @@ window.SecondBrainManager = (function () {
           .map((t) => `<span class="dhp-brain-tag">#${esc(t)}</span>`)
           .join("");
         const linkHtml = isSafeHttpUrl(it.sourceUrl)
-          ? `<a href="${esc(it.sourceUrl)}" target="_blank" rel="noopener noreferrer" style="font-size:0.78rem;color:var(--accent);font-weight:600;display:inline-block;margin-top:4px;">🔗 Xem nguồn gốc</a>`
+          ? `<a href="${esc(it.sourceUrl)}" target="_blank" rel="noopener noreferrer" class="sb-item-source-link">🔗 Nguồn gốc</a>`
           : "";
 
         return `
           <div class="dhp-brain-item">
             <div style="flex:1;min-width:0;">
-              <div class="dhp-brain-item-title">${esc(it.title || "Ghi nhớ")} <span style="font-weight:400;font-size:0.76rem;color:#71717a;">• ${dateStr}</span></div>
+              <div class="sb-item-top-meta">
+                <span class="sb-cat-badge">${esc(getBadge(it.category || "idea"))}</span>
+                <span class="sb-item-date">${dateStr}</span>
+              </div>
+              <div class="dhp-brain-item-title sb-open-detail-trigger" data-brain-open="${esc(it.id)}" role="button" tabindex="0">${esc(
+                it.title || "Ghi nhớ"
+              )}</div>
               <div class="dhp-brain-item-preview">${esc(it.preview || "")}</div>
-              ${linkHtml}
+              <div class="sb-item-links-row">
+                ${linkHtml}
+              </div>
               ${tagsHtml ? `<div class="dhp-brain-tags">${tagsHtml}</div>` : ""}
             </div>
-            <button type="button" class="btn btn-outline btn-sm dhp-brain-del-btn" data-brain-id="${esc(it.id)}">Xóa</button>
+            <div class="sb-item-btns">
+              <button type="button" class="btn btn-outline btn-sm dhp-brain-view-btn" data-brain-open="${esc(it.id)}">Xem / Sửa</button>
+              <button type="button" class="btn btn-outline btn-sm dhp-brain-del-btn" data-brain-id="${esc(it.id)}">Xóa</button>
+            </div>
           </div>
         `;
       })
       .join("");
+
+    const refreshCurrent = async () => {
+      await fetchBrainList();
+      renderList(document.getElementById("dhpBrainSearchInput")?.value || "");
+    };
+
+    box.querySelectorAll("[data-brain-open]").forEach((el) => {
+      el.addEventListener("click", () => {
+        window.SecondBrainDetailModal?.open?.(el.dataset.brainOpen, {
+          esc,
+          notify: setFeedback,
+          onUpdated: refreshCurrent,
+          onDeleted: refreshCurrent
+        });
+      });
+    });
 
     box.querySelectorAll(".dhp-brain-del-btn").forEach((btn) => {
       btn.addEventListener("click", async () => {
@@ -150,8 +278,7 @@ window.SecondBrainManager = (function () {
           const data = await window.SecondBrainApi.deleteItem(btn.dataset.brainId);
           if (data && data.ok) {
             setFeedback("Đã xóa khỏi Bộ não thứ 2.", "success");
-            await fetchBrainList();
-            renderList(document.getElementById("dhpBrainSearchInput")?.value || "");
+            await refreshCurrent();
           }
         } catch {
           setFeedback("Lỗi kết nối khi xóa mục.", "error");
@@ -160,14 +287,15 @@ window.SecondBrainManager = (function () {
     });
   }
 
-  function appendChatBubble(role, text) {
+  function appendChatBubble(role, text, metaLabel = "") {
     const box = document.getElementById("sbChatMessages");
     if (!box) return;
     const isUser = role === "user";
     const row = document.createElement("div");
     row.className = isUser ? "chat-row user" : "chat-row bot";
+    const senderText = isUser ? "Bạn" : metaLabel ? `Second Brain AI • ${metaLabel}` : "Second Brain AI";
     row.innerHTML = `
-      <span class="chat-sender">${isUser ? "Bạn" : "Second Brain AI"}</span>
+      <span class="chat-sender">${esc(senderText)}</span>
       <div class="chat-bubble ${isUser ? "user" : "bot"}">${esc(text)}</div>
     `;
     box.appendChild(row);
@@ -185,36 +313,60 @@ window.SecondBrainManager = (function () {
     const btn = document.getElementById("sbQuickIngestBtn");
     const rawText = input ? input.value.trim() : "";
 
-    if (!rawText) {
-      setFeedback("Vui lòng dán link hoặc nội dung cần lưu.", "error");
+    if (!rawText && !pendingMedia && !pendingCaptured) {
+      setFeedback("Vui lòng gõ ý tưởng, dán link hoặc đính kèm ảnh/audio/video.", "error");
       input?.focus();
       return;
     }
 
     isIngesting = true;
-    const oldBtnText = btn ? btn.textContent : "⚡ Gửi AI nạp ngay";
+    const oldBtnText = btn ? btn.textContent : "⚡ Gửi AI phân tích & lưu";
     if (btn) {
       btn.disabled = true;
       btn.textContent = "Đang phân tích & lưu...";
     }
-    setFeedback("Đang phân tích nội dung/video và lưu vào kho Bộ Não Thứ 2...", "info");
+    setFeedback(
+      pendingMedia
+        ? "Gemini 2.5 Flash đang đọc/nghe tệp đính kèm và phân tích vào bộ nhớ..."
+        : "Gemini 2.5 Flash đang phân tích nội dung và lưu vào Cloudflare KV...",
+      "info"
+    );
 
     try {
       const urlMatch = rawText.match(/https?:\/\/[^\s)]+/i);
       const payload = {
-        title: "",
-        sourceUrl: urlMatch ? urlMatch[0] : "",
+        title: pendingCaptured?.title || "",
+        sourceUrl: pendingCaptured?.sourceUrl || (urlMatch ? urlMatch[0] : ""),
+        category: pendingCaptured?.category || "",
+        capturedText: pendingCaptured?.capturedText || "",
+        sourceType: pendingMedia ? "ai_media" : pendingCaptured ? "bookmarklet" : undefined,
         summary: rawText,
-        tags: []
+        tags: [],
+        media: pendingMedia
+          ? {
+              base64: pendingMedia.base64,
+              mimeType: pendingMedia.mimeType,
+              fileName: pendingMedia.fileName
+            }
+          : null
       };
 
       const data = await window.SecondBrainApi.ingestItem(payload);
 
       if (data && data.ok && data.item) {
         if (input) input.value = "";
+        pendingMedia = null;
+        pendingCaptured = null;
+        window.SecondBrainBookmarklet?.clearPendingCapture?.();
+        const fileInp = document.getElementById("sbMediaFileInput");
+        if (fileInp) fileInp.value = "";
+        renderMediaChip();
+        document.getElementById("sbCaptureNotice")?.classList.add("hidden");
+
         await fetchBrainList();
         renderList(document.getElementById("dhpBrainSearchInput")?.value || "");
-        setFeedback(`🧠 Đã tóm tắt & lưu: ${data.item.title}`, "success");
+        const providerTag = data.provider ? ` (${data.provider})` : "";
+        setFeedback(`🧠 Đã phân tích & lưu${providerTag}: ${data.item.title}`, "success");
         return;
       }
 
@@ -234,7 +386,7 @@ window.SecondBrainManager = (function () {
       isIngesting = false;
       if (btn) {
         btn.disabled = false;
-        btn.textContent = oldBtnText || "⚡ Gửi AI nạp ngay";
+        btn.textContent = oldBtnText || "⚡ Gửi AI phân tích & lưu";
       }
     }
   }
@@ -264,13 +416,12 @@ window.SecondBrainManager = (function () {
 
     try {
       const data = await window.SecondBrainApi.askBrain(message, recent);
-
       const reply =
         (data && data.reply) ||
         (data && data.error) ||
         "Thông tin này hiện chưa có trong kho Bộ Não Thứ 2 của bạn.";
       sbHistory.push({ role: "bot", text: reply });
-      appendChatBubble("bot", reply);
+      appendChatBubble("bot", reply, data?.provider || "");
     } catch {
       appendChatBubble("bot", "Lỗi kết nối khi tra cứu Bộ Não Thứ 2. Bạn thử lại nhé!");
     } finally {
@@ -283,6 +434,33 @@ window.SecondBrainManager = (function () {
     }
   }
 
+  async function processPendingBookmarkletCapture() {
+    const cap = window.SecondBrainBookmarklet?.peekPendingCapture?.();
+    if (!cap) return;
+    pendingCaptured = cap;
+
+    const notice = document.getElementById("sbCaptureNotice");
+    const input = document.getElementById("sbQuickIngestInput");
+    const badge = window.SecondBrainDetailModal?.getCategoryBadge?.(cap.category) || cap.category;
+
+    if (notice) {
+      notice.classList.remove("hidden");
+      notice.innerHTML = `🔖 Đã thu thập từ <strong>${esc(badge)}</strong>: ${esc(cap.title || cap.sourceUrl)} ${
+        cap.capturedText ? `(${cap.capturedText.length} ký tự)` : ""
+      }`;
+    }
+
+    if (input) {
+      input.value = [cap.sourceUrl, cap.capturedText].filter(Boolean).join("\n\n");
+    }
+
+    if (isAuthenticated) {
+      await handleQuickIngestSubmit();
+    } else {
+      setFeedback("Đã nhận nội dung từ Bookmarklet! Hãy Đăng nhập Google ở góc trên, sau đó bấm Gửi AI phân tích & lưu.", "info");
+    }
+  }
+
   function bindControls() {
     document.querySelectorAll("[data-ingest-mode]").forEach((btn) => {
       btn.onclick = () => {
@@ -292,6 +470,7 @@ window.SecondBrainManager = (function () {
           .forEach((b) => b.classList.toggle("active", b === btn));
         document.getElementById("sbQuickIngestForm")?.classList.toggle("hidden", mode !== "quick");
         document.getElementById("sbManualIngestBox")?.classList.toggle("hidden", mode !== "manual");
+        document.getElementById("sbBookmarkletBox")?.classList.toggle("hidden", mode !== "bookmarklet");
       };
     });
 
@@ -306,7 +485,35 @@ window.SecondBrainManager = (function () {
           handleQuickIngestSubmit(e);
         }
       };
+      quickInput.onpaste = (e) => {
+        const files = e.clipboardData?.files;
+        if (files && files.length > 0) {
+          const mediaFile = Array.from(files).find((f) => /^(image|audio|video)\//i.test(f.type));
+          if (mediaFile) {
+            e.preventDefault();
+            attachMediaFile(mediaFile);
+          }
+        }
+      };
     }
+
+    const mediaInput = document.getElementById("sbMediaFileInput");
+    if (mediaInput) {
+      mediaInput.onchange = (e) => {
+        const f = e.target.files?.[0];
+        if (f) attachMediaFile(f);
+      };
+    }
+
+    document.getElementById("sbHealthCheckBtn")?.addEventListener("click", runHealthCheck);
+
+    document.querySelectorAll("[data-brain-cat]").forEach((btn) => {
+      btn.onclick = () => {
+        activeCategory = btn.dataset.brainCat || "all";
+        document.querySelectorAll("[data-brain-cat]").forEach((b) => b.classList.toggle("active", b === btn));
+        renderList(document.getElementById("dhpBrainSearchInput")?.value || "");
+      };
+    });
 
     const searchInput = document.getElementById("dhpBrainSearchInput");
     if (searchInput) {
@@ -317,6 +524,7 @@ window.SecondBrainManager = (function () {
     if (manualBtn) {
       manualBtn.onclick = async () => {
         const title = document.getElementById("dhpBrainNewTitle")?.value.trim() || "";
+        const category = document.getElementById("dhpBrainNewCategory")?.value || "idea";
         const sourceUrl = document.getElementById("dhpBrainNewUrl")?.value.trim() || "";
         const summary = document.getElementById("dhpBrainNewContent")?.value.trim() || "";
         const tags = (document.getElementById("dhpBrainNewTags")?.value || "")
@@ -333,16 +541,13 @@ window.SecondBrainManager = (function () {
         manualBtn.textContent = "Đang lưu...";
 
         try {
-          const data = await window.SecondBrainApi.saveManual({ title, sourceUrl, summary, tags });
-
+          const data = await window.SecondBrainApi.saveManual({ title, category, sourceUrl, summary, tags });
           if (data && data.ok) {
-            ["dhpBrainNewTitle", "dhpBrainNewUrl", "dhpBrainNewContent", "dhpBrainNewTags"].forEach(
-              (id) => {
-                const el = document.getElementById(id);
-                if (el) el.value = "";
-              }
-            );
-            setFeedback("Đã lưu thông tin vào Bộ não thứ 2!", "success");
+            ["dhpBrainNewTitle", "dhpBrainNewUrl", "dhpBrainNewContent", "dhpBrainNewTags"].forEach((id) => {
+              const el = document.getElementById(id);
+              if (el) el.value = "";
+            });
+            setFeedback("Đã lưu thông tin nguyên văn vào Cloudflare KV!", "success");
             await fetchBrainList();
             renderList("");
           } else {
@@ -352,7 +557,7 @@ window.SecondBrainManager = (function () {
           setFeedback("Lỗi kết nối khi lưu vào Bộ não thứ 2.", "error");
         } finally {
           manualBtn.disabled = false;
-          manualBtn.textContent = "+ Lưu kiến thức";
+          manualBtn.textContent = "+ Lưu nguyên văn";
         }
       };
     }
@@ -370,13 +575,18 @@ window.SecondBrainManager = (function () {
         }
       };
     }
+
+    window.SecondBrainBookmarklet?.bindBookmarkletUI?.(setFeedback);
   }
 
   async function initTab() {
+    activeCategory = "all";
     bindControls();
+    renderMediaChip();
     await fetchBrainList();
     renderList("");
+    await processPendingBookmarkletCapture();
   }
 
-  return { initTab, fetchBrainList };
+  return { initTab, fetchBrainList, runHealthCheck };
 })();

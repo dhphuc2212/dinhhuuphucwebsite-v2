@@ -239,6 +239,7 @@
   Theme?.init?.();
   Nav?.init?.();
 
+  const capturedFromHash = window.SecondBrainBookmarklet?.stashCaptureFromHash?.();
   const initialHash = location.hash.replace("#", "").trim();
   const initialQueryTab = new URLSearchParams(location.search).get("tab") || "";
   let pendingTab = "";
@@ -246,6 +247,8 @@
     pendingTab = sessionStorage.getItem("dhp_pending_tab") || "";
     if (pendingTab) sessionStorage.removeItem("dhp_pending_tab");
   } catch {}
-  const initialTargetTab = [initialQueryTab, pendingTab, initialHash].find((t) => validTabs.includes(t)) || "about";
+  const initialTargetTab = capturedFromHash
+    ? "brain"
+    : [initialQueryTab, pendingTab, initialHash].find((t) => validTabs.includes(t)) || "about";
   loadTab(initialTargetTab, false);
 })();

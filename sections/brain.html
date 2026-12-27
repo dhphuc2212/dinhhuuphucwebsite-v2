@@ -1,55 +1,129 @@
 <section class="sb-tab-wrap tab-panel fade-slide-in">
   <div class="sb-tab-header-card hover-card">
-    <div>
+    <div style="min-width:0;flex:1;">
       <div class="section-eyebrow">04 / SECOND BRAIN — KHO TRI THỨC AI</div>
       <h2 class="sb-tab-title">🧠 Second Brain — Bộ Não Thứ 2</h2>
       <p class="sb-tab-sub">
-        Quăng link YouTube/Facebook, bài viết hay ghi chú để AI tự tóm tắt & lưu riêng theo tài khoản Google của bạn.
+        Lưu ý tưởng, link YouTube / TikTok / Facebook / Bài viết hoặc dán ảnh chụp màn hình, audio, video ngắn — <strong>Gemini 2.5 Flash</strong> tự phân tích thành văn bản chuẩn và lưu vào <strong>Cloudflare KV</strong> theo tài khoản Google của bạn.
       </p>
     </div>
-    <div class="sb-account-pill" id="sbAccountStatus">Đang kiểm tra tài khoản...</div>
+    <div class="sb-header-right">
+      <div class="sb-account-pill" id="sbAccountStatus">Đang kiểm tra tài khoản...</div>
+      <button type="button" id="sbHealthCheckBtn" class="btn btn-outline btn-sm" title="Kiểm tra kết nối song song Gemini API và Cloudflare KV">
+        ⚡ Kiểm tra Gemini & KV
+      </button>
+      <div id="sbHealthResult" class="sb-health-pill hidden"></div>
+    </div>
   </div>
 
   <div class="sb-grid">
     <!-- KHUNG 1: NẠP & QUẢN LÝ TRI THỨC -->
     <div class="card sb-panel">
       <div class="sb-ingest-head">
-        <h3 class="sb-panel-title">1. Nạp kiến thức mới (Training)</h3>
+        <h3 class="sb-panel-title">1. Nạp kiến thức & Ý tưởng mới</h3>
         <div class="sb-mode-switch" role="tablist">
-          <button type="button" class="sb-mode-btn active" data-ingest-mode="quick">⚡ Chat / Quăng link</button>
-          <button type="button" class="sb-mode-btn" data-ingest-mode="manual">📝 Form chi tiết</button>
+          <button type="button" class="sb-mode-btn active" data-ingest-mode="quick">⚡ AI Nạp nhanh</button>
+          <button type="button" class="sb-mode-btn" data-ingest-mode="manual">📝 Thủ công</button>
+          <button type="button" class="sb-mode-btn" data-ingest-mode="bookmarklet">🔖 Bookmarklet FB/TikTok</button>
         </div>
       </div>
 
-      <!-- CHẾ ĐỘ 1: CHAT / QUĂNG LINK NHANH CHO AI TỰ NẠP -->
+      <!-- CHẾ ĐỘ 1: AI NẠP NHANH (IDEA / LINK / MEDIA / CTRL+V ẢNH) -->
       <form id="sbQuickIngestForm" class="dhp-brain-add-box">
+        <div id="sbCaptureNotice" class="sb-capture-notice hidden"></div>
         <textarea
           id="sbQuickIngestInput"
           class="dhp-brain-textarea"
-          style="min-height:92px;"
-          placeholder="Dán thẳng link YouTube/Facebook, đoạn bài viết hay, hoặc ghi chú cần AI học... (VD: https://youtu.be/... video này nói về cách tối ưu quảng cáo)"
+          style="min-height:96px;"
+          placeholder="Gõ ý tưởng bất chợt, dán link YouTube/TikTok/Facebook/bài báo, hoặc nhấn Ctrl+V dán ảnh chụp màn hình bài viết để Gemini tự phân tích & lưu..."
         ></textarea>
-        <div class="sb-add-footer" style="justify-content:space-between;">
-          <span style="font-size:0.78rem;color:#64748b;">AI tự bóc tiêu đề, tóm tắt ý chính & gắn từ khóa.</span>
-          <button type="submit" id="sbQuickIngestBtn" class="btn btn-primary btn-sm">⚡ Gửi AI nạp ngay</button>
+
+        <div id="sbMediaPreviewChip" class="sb-media-chip hidden"></div>
+
+        <div class="sb-add-footer">
+          <div class="sb-attach-group">
+            <label class="pdf-file-picker-label sb-attach-label" for="sbMediaFileInput" title="Đính kèm ảnh chụp màn hình, audio, video ngắn hoặc PDF (≤ 10MB)">
+              <span>📎 Ảnh / Audio / Video / PDF</span>
+              <input
+                type="file"
+                id="sbMediaFileInput"
+                class="pdf-file-picker-input"
+                accept="image/png,image/jpeg,image/webp,audio/*,video/mp4,video/webm,application/pdf"
+              />
+            </label>
+            <span class="sb-attach-hint">Hỗ trợ Ctrl+V ảnh (≤ 10MB)</span>
+          </div>
+          <button type="submit" id="sbQuickIngestBtn" class="btn btn-primary btn-sm">⚡ Gửi AI phân tích & lưu</button>
         </div>
       </form>
 
       <!-- CHẾ ĐỘ 2: FORM NHẬP THỦ CÔNG CHI TIẾT -->
       <div id="sbManualIngestBox" class="dhp-brain-add-box hidden">
-        <input type="text" id="dhpBrainNewTitle" class="dhp-brain-input" placeholder="Tiêu đề ngắn gọn (VD: Cách viết hook video bán gạo)" />
-        <input type="url" id="dhpBrainNewUrl" class="dhp-brain-input" placeholder="Link YouTube / Facebook / Bài viết (tùy chọn)" />
-        <textarea id="dhpBrainNewContent" class="dhp-brain-textarea" placeholder="Dán nội dung bài viết, ý chính video hoặc kiến thức muốn dạy cho AI..."></textarea>
+        <div class="tool-row-2">
+          <input type="text" id="dhpBrainNewTitle" class="dhp-brain-input" placeholder="Tiêu đề ngắn gọn (VD: Ý tưởng video bán gạo ST25)" />
+          <select id="dhpBrainNewCategory" class="dhp-brain-input" aria-label="Phân loại kiến thức">
+            <option value="idea">💡 Ý tưởng</option>
+            <option value="youtube">▶️ YouTube</option>
+            <option value="facebook">📘 Facebook</option>
+            <option value="tiktok">🎵 TikTok</option>
+            <option value="article">🌐 Bài viết Web</option>
+            <option value="media">📎 Media / File</option>
+            <option value="note">📝 Ghi chú</option>
+          </select>
+        </div>
+        <input type="url" id="dhpBrainNewUrl" class="dhp-brain-input" placeholder="Link YouTube / Facebook / TikTok / Bài viết (tùy chọn)" />
+        <textarea id="dhpBrainNewContent" class="dhp-brain-textarea" placeholder="Nhập nội dung muốn lưu nguyên văn (không qua AI viết lại)..."></textarea>
         <div class="sb-add-footer">
-          <input type="text" id="dhpBrainNewTags" class="dhp-brain-input" placeholder="Từ khóa (VD: marketing, youtube, st25)" />
-          <button type="button" id="dhpBrainSaveManualBtn" class="btn btn-primary btn-sm">+ Lưu kiến thức</button>
+          <input type="text" id="dhpBrainNewTags" class="dhp-brain-input" style="flex:1;min-width:180px;" placeholder="Từ khóa (VD: marketing, tiktok, idea)" />
+          <button type="button" id="dhpBrainSaveManualBtn" class="btn btn-primary btn-sm">+ Lưu nguyên văn</button>
         </div>
       </div>
 
+      <!-- CHẾ ĐỘ 3: BOOKMARKLET LƯU NHANH TỪ FACEBOOK & TIKTOK -->
+      <div id="sbBookmarkletBox" class="dhp-brain-add-box hidden">
+        <div class="sb-bm-top">
+          <div>
+            <strong>🔖 Lưu bài Facebook, TikTok & Web chỉ với 1 lần bấm</strong>
+            <p class="sb-bm-desc">
+              Vì Facebook & TikTok chặn server tự đọc bài, Bookmarklet sẽ lấy trực tiếp nội dung bài viết/caption ngay trên trình duyệt bạn đang đăng nhập rồi mở Second Brain để Gemini phân tích & lưu tự động.
+            </p>
+          </div>
+        </div>
+
+        <div class="sb-bm-actions">
+          <a id="sbBookmarkletDragLink" href="#" class="btn btn-primary btn-sm sb-bm-drag-btn" draggable="true">
+            🔖 + Lưu vào Second Brain
+          </a>
+          <button type="button" id="sbBookmarkletCopyBtn" class="btn btn-outline btn-sm">
+            📋 Copy mã Bookmarklet
+          </button>
+        </div>
+
+        <ol class="sb-bm-steps">
+          <li><strong>Trên máy tính:</strong> Hiện thanh dấu trang (<code>Ctrl+Shift+B</code>), rồi <strong>kéo nút xanh ở trên thả lên thanh dấu trang</strong>.</li>
+          <li><strong>Khi lướt Facebook / TikTok / Báo:</strong> Mở bài viết hoặc bôi đen đoạn hay → bấm vào dấu trang <strong>"🔖 + Lưu vào Second Brain"</strong> → AI tự động đọc, tóm tắt và lưu vào Cloudflare KV!</li>
+          <li><strong>Trên điện thoại:</strong> Bấm <strong>Copy mã Bookmarklet</strong>, tạo 1 dấu trang mới rồi dán mã đó vào ô địa chỉ (URL).</li>
+        </ol>
+
+        <textarea id="sbBookmarkletCodePreview" class="dhp-brain-textarea sb-bm-code" rows="2" readonly aria-label="Mã nguồn Bookmarklet"></textarea>
+      </div>
+
+      <!-- BỘ LỌC & DANH SÁCH KHO ĐÃ LƯU -->
       <div class="sb-list-header">
         <h3 class="sb-panel-title" style="margin:0;">Kho đã lưu (<span id="sbTotalCount">0</span>)</h3>
         <input type="search" id="dhpBrainSearchInput" class="dhp-brain-input sb-search-input" placeholder="🔍 Lọc theo từ khóa..." />
       </div>
+
+      <div id="sbCategoryFilters" class="sb-cat-filters" role="tablist" aria-label="Lọc theo nguồn kiến thức">
+        <button type="button" class="sb-cat-filter-btn active" data-brain-cat="all">Tất cả</button>
+        <button type="button" class="sb-cat-filter-btn" data-brain-cat="idea">💡 Ý tưởng</button>
+        <button type="button" class="sb-cat-filter-btn" data-brain-cat="youtube">▶️ YouTube</button>
+        <button type="button" class="sb-cat-filter-btn" data-brain-cat="facebook">📘 Facebook</button>
+        <button type="button" class="sb-cat-filter-btn" data-brain-cat="tiktok">🎵 TikTok</button>
+        <button type="button" class="sb-cat-filter-btn" data-brain-cat="article">🌐 Web</button>
+        <button type="button" class="sb-cat-filter-btn" data-brain-cat="media">📎 Media</button>
+      </div>
+
       <div id="dhpBrainListContainer" class="dhp-brain-list sb-scroll-list"></div>
     </div>
 
@@ -58,7 +132,7 @@
       <div class="sb-chat-head">
         <div>
           <h3 class="sb-panel-title" style="margin:0;">2. Hỏi đáp từ Bộ Não Thứ 2</h3>
-          <p class="sb-chat-hint">Hỏi lại bất cứ kiến thức, video hay bài viết nào bạn đã nạp ở mục 1.</p>
+          <p class="sb-chat-hint">Hỏi lại bất cứ ý tưởng, video YouTube/TikTok hay bài Facebook nào bạn đã nạp ở mục 1.</p>
         </div>
         <button type="button" id="sbClearChatBtn" class="btn btn-outline btn-sm">Làm mới chat</button>
       </div>
@@ -66,12 +140,12 @@
       <div id="sbChatMessages" class="chat-messages sb-chat-box">
         <div class="chat-row bot">
           <span class="chat-sender">Second Brain AI</span>
-          <div class="chat-bubble bot">Chào bạn! Bạn có thể quăng link hoặc nội dung ở khung Nạp kiến thức để tôi học, sau đó hỏi tôi bất kỳ điều gì từ kho tri thức của bạn tại đây.</div>
+          <div class="chat-bubble bot">Chào bạn! Bạn có thể gõ ý tưởng, quăng link YouTube/TikTok/Web, dùng Bookmarklet Facebook/TikTok hoặc dán ảnh chụp màn hình ở khung Nạp kiến thức — sau đó hỏi tôi bất kỳ điều gì từ kho tri thức của bạn tại đây.</div>
         </div>
       </div>
 
       <form id="sbChatForm" class="chat-input-bar">
-        <input type="text" id="sbChatInput" class="chat-input" placeholder="Hỏi lại kiến thức đã lưu (VD: Hôm trước tôi lưu video gì về...)" autocomplete="off" />
+        <input type="text" id="sbChatInput" class="chat-input" placeholder="Hỏi lại kiến thức đã lưu (VD: Tổng hợp các ý tưởng marketing tôi đã lưu...)" autocomplete="off" />
         <button type="submit" id="sbChatSendBtn" class="btn btn-primary">Hỏi AI →</button>
       </form>
     </div>

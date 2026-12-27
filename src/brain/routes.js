@@ -1,22 +1,52 @@
 import { corsPreflight, jsonRes } from "../shared/http.js";
 import { resolveUserEmail } from "../shared/session.js";
-import { summarizeUrlWithGemini } from "./metadata.js";
-import { getBrainIndex, saveBrainIndex, saveMemoryEntry, searchRelevantMemories } from "./storage.js";
+import { detectSourceCategory } from "./extractors.js";
+import {
+  GEMINI_MODEL,
+  analyzeMediaWithGemini,
+  analyzeTextIdeaWithAI,
+  analyzeUrlWithAI,
+  checkSystemHealth
+} from "./gemini.js";
+import {
+  getBrainIndex,
+  saveBrainIndex,
+  saveMemoryEntry,
+  searchRelevantMemories,
+  updateMemoryEntry
+} from "./storage.js";
+
+const ALLOWED_MEDIA_MIMES = new Set([
+  "image/png",
+  "image/jpeg",
+  "image/webp",
+  "audio/mpeg",
+  "audio/mp3",
+  "audio/wav",
+  "audio/mp4",
+  "audio/m4a",
+  "audio/ogg",
+  "audio/webm",
+  "video/mp4",
+  "video/webm",
+  "application/pdf"
+]);
 
 async function answerFromStoredBrainWithReasoning(question, memories, env) {
   const contextBlocks = memories.map((m, idx) => {
     const srcLine = m.sourceUrl ? `Nguồn: ${m.sourceUrl}\n` : "";
+    const catLine = m.category ? `Phân loại: ${m.category}\n` : "";
     const tagLine = Array.isArray(m.tags) && m.tags.length ? `Từ khóa: ${m.tags.join(", ")}\n` : "";
-    return `[Mục #${idx + 1}: ${m.title}]\n${srcLine}${tagLine}Nội dung đã lưu:\n${m.summary}`;
+    return `[Mục #${idx + 1}: ${m.title}]\n${catLine}${srcLine}${tagLine}Nội dung đã lưu:\n${m.summary}`;
   });
 
   const systemInstruction = [
     "Bạn là Trợ lý Second Brain cá nhân trên dinhhuuphuc.com.",
-    "NỘI DUNG CỐT LÕI: Kho kiến thức đã lưu của người dùng là nguồn dữ liệu chính để trả lời.",
+    "NỘI DUNG CỐT LÕI: Kho kiến thức đã lưu của người dùng trong Cloudflare KV là nguồn dữ liệu chính để trả lời.",
     "CÁCH TƯ DUY & TRẢ LỜI:",
-    "1. Khi người dùng hỏi về kiến thức, video, bài viết hoặc ghi chú đã nạp: ưu tiên trả lời dựa trên các mục đã lưu, có thể tổng hợp, đối chiếu và lập luận mạch lạc từ những dữ liệu đó.",
-    "2. Khi người dùng hỏi về khả năng của bạn (ví dụ: xem được link YouTube không, đọc/tóm tắt nội dung thế nào): giải thích rõ ràng, thực tế rằng hệ thống có thể phân tích link YouTube qua Gemini khi nạp, còn link Facebook/bài viết sẽ tốt nhất khi có mô tả hoặc nội dung kèm theo; đồng thời cho biết hiện trong kho đang có những mục nào liên quan.",
-    "3. Khi người dùng hỏi một sự kiện/số liệu/nội dung thực tế hoàn toàn không có trong kho đã lưu và cũng không phải câu hỏi về khả năng của hệ thống: nói rõ rằng thông tin này chưa có trong kho Bộ Não Thứ 2 và không bịa đặt."
+    "1. Khi người dùng hỏi về ý tưởng, video YouTube/TikTok, bài viết Facebook/Web hoặc ghi chú đã nạp: ưu tiên trả lời dựa trên các mục đã lưu, tổng hợp mạch lạc và trích rõ tiêu đề mục liên quan.",
+    "2. Khi người dùng hỏi về khả năng hệ thống: giải thích rõ hệ thống dùng Gemini 2.5 Flash kết hợp Cloudflare KV để tự phân tích ý tưởng, video YouTube, TikTok oEmbed, bài báo web, ảnh chụp màn hình/audio/video tải lên và bài viết thu thập qua Bookmarklet Facebook/TikTok.",
+    "3. Khi thông tin thực tế hoàn toàn chưa có trong kho đã lưu: nói rõ chưa có trong Bộ Não Thứ 2 và không bịa đặt."
   ].join("\n");
 
   const userPrompt = [
@@ -28,7 +58,7 @@ async function answerFromStoredBrainWithReasoning(question, memories, env) {
 
   if (env?.GEMINI_API_KEY) {
     try {
-      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(
         env.GEMINI_API_KEY
       )}`;
       const res = await fetch(endpoint, {
@@ -37,7 +67,7 @@ async function answerFromStoredBrainWithReasoning(question, memories, env) {
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: systemInstruction }] },
           contents: [{ role: "user", parts: [{ text: userPrompt }] }],
-          generationConfig: { temperature: 0.35, maxOutputTokens: 1400 }
+          generationConfig: { temperature: 0.35, maxOutputTokens: 1600 }
         })
       });
       if (res.ok) {
@@ -47,7 +77,7 @@ async function answerFromStoredBrainWithReasoning(question, memories, env) {
             ?.map((p) => p.text || "")
             .join("\n")
             .trim() || "";
-        if (text) return text;
+        if (text) return { reply: text, provider: GEMINI_MODEL };
       }
     } catch {}
   }
@@ -59,19 +89,32 @@ async function answerFromStoredBrainWithReasoning(question, memories, env) {
         { role: "user", content: userPrompt }
       ],
       temperature: 0.3,
-      max_tokens: 1400
+      max_tokens: 1500
     });
     const out = aiRes?.response || aiRes;
-    if (typeof out === "string" && out.trim()) return out.trim();
-    if (out && typeof out.reply === "string" && out.reply.trim()) return out.reply.trim();
+    if (typeof out === "string" && out.trim()) {
+      return { reply: out.trim(), provider: "workers-ai" };
+    }
+    if (out && typeof out.reply === "string" && out.reply.trim()) {
+      return { reply: out.reply.trim(), provider: "workers-ai" };
+    }
   }
 
-  return "Thông tin này hiện chưa có trong kho Bộ Não Thứ 2 của bạn.";
+  return {
+    reply: "Thông tin này hiện chưa có trong kho Bộ Não Thứ 2 của bạn.",
+    provider: "none"
+  };
 }
 
 export async function handleSecondBrainRoutes(pathname, request, env) {
   if (!pathname.startsWith("/api/brain")) return null;
   if (request.method === "OPTIONS") return corsPreflight();
+
+  // Live diagnostic endpoint testing Gemini API + Cloudflare KV in parallel
+  if (pathname === "/api/brain/health" && request.method === "GET") {
+    const report = await checkSystemHealth(env);
+    return jsonRes(report, 200);
+  }
 
   const email = await resolveUserEmail(request, env);
   if (!email) {
@@ -94,45 +137,114 @@ export async function handleSecondBrainRoutes(pathname, request, env) {
     return jsonRes({ ok: true, item: JSON.parse(raw) });
   }
 
+  if (itemMatch && request.method === "PUT") {
+    try {
+      const id = decodeURIComponent(itemMatch[1]);
+      const body = await request.json();
+      const updated = await updateMemoryEntry(email, id, body, env);
+      if (!updated) return jsonRes({ error: "Không tìm thấy ghi nhớ cần sửa." }, 404);
+      return jsonRes({ ok: true, item: updated });
+    } catch {
+      return jsonRes({ error: "Không thể cập nhật ghi nhớ lúc này." }, 500);
+    }
+  }
+
+  if (itemMatch && request.method === "DELETE") {
+    const id = decodeURIComponent(itemMatch[1]);
+    await env.AUTH_SESSIONS.delete(`brain_item:${email}:${id}`);
+    const indexList = await getBrainIndex(email, env);
+    const nextList = indexList.filter((it) => it.id !== id);
+    await saveBrainIndex(email, nextList, env);
+    return jsonRes({ ok: true, id, count: nextList.length });
+  }
+
   if (pathname === "/api/brain" && request.method === "POST") {
     try {
       const body = await request.json();
       const rawContent = String(body.summary || body.content || "").trim();
+      const capturedText = String(body.capturedText || "").trim().slice(0, 12000);
       const urlMatch = rawContent.match(/https?:\/\/[^\s)]+/i);
       const sourceUrl = String(body.sourceUrl || (urlMatch ? urlMatch[0] : "")).trim().slice(0, 500);
+      const media = body.media && typeof body.media === "object" ? body.media : null;
+      const skipAi = Boolean(body.skipAi);
 
-      if (!rawContent && !sourceUrl) {
-        return jsonRes({ error: "Vui lòng nhập nội dung hoặc đường dẫn cần lưu." }, 400);
+      if (!rawContent && !sourceUrl && !capturedText && !media) {
+        return jsonRes({ error: "Vui lòng nhập ý tưởng, đường dẫn hoặc đính kèm ảnh/audio/video." }, 400);
       }
 
       let title = String(body.title || "").trim().slice(0, 180);
-      let summary = rawContent;
+      let summary = rawContent || capturedText;
+      let category = String(body.category || detectSourceCategory(sourceUrl, Boolean(media))).toLowerCase().trim();
       let tags = Array.isArray(body.tags)
-        ? body.tags.map((t) => String(t).trim()).filter(Boolean).slice(0, 12)
+        ? body.tags.map((t) => String(t).replace(/^#/, "").trim()).filter(Boolean).slice(0, 12)
         : [];
+      let provider = "";
+      let sourceType = body.sourceType || (media ? "ai_media" : capturedText ? "bookmarklet" : sourceUrl ? "ai_url" : skipAi ? "manual" : "ai_idea");
 
-      if (sourceUrl) {
-        const userNote = rawContent.replace(sourceUrl, "").trim();
-        const aiMeta = await summarizeUrlWithGemini(sourceUrl, userNote, env);
+      // 1) Multimodal attachment (screenshot / audio / short video / PDF)
+      if (media && media.base64) {
+        const mimeType = String(media.mimeType || "").toLowerCase().trim();
+        if (!ALLOWED_MEDIA_MIMES.has(mimeType)) {
+          return jsonRes({ error: `Định dạng tệp chưa hỗ trợ (${mimeType || "unknown"}).` }, 400);
+        }
+        const rawB64 = String(media.base64).replace(/^data:[^;]+;base64,/, "");
+        if (rawB64.length > 14_500_000) {
+          return jsonRes({ error: "Tệp vượt quá giới hạn ~10MB cho một lần phân tích trực tiếp." }, 400);
+        }
+        const mediaRes = await analyzeMediaWithGemini(
+          {
+            base64Data: rawB64,
+            mimeType,
+            fileName: String(media.fileName || "").slice(0, 160),
+            userNote: rawContent,
+            sourceUrl
+          },
+          env
+        );
+        if (!mediaRes.ok) {
+          return jsonRes({ error: `AI chưa phân tích được tệp: ${mediaRes.error}` }, 502);
+        }
+        const d = mediaRes.data;
+        if (!title && d.title) title = d.title.slice(0, 180);
+        summary = rawContent ? `${d.summary}\n\nGhi chú của bạn: ${rawContent}` : d.summary;
+        category = body.category || d.category || category;
+        if (tags.length === 0 && d.tags?.length) tags = d.tags;
+        provider = d.provider || GEMINI_MODEL;
+      } else if (!skipAi && (sourceUrl || capturedText)) {
+        // 2) URL (YouTube / TikTok / Facebook / Web) or Bookmarklet captured post
+        const userNote = sourceUrl ? rawContent.replace(sourceUrl, "").trim() : rawContent;
+        const aiMeta = await analyzeUrlWithAI(sourceUrl, userNote, capturedText, env);
         if (aiMeta) {
           if (!title && aiMeta.title) title = aiMeta.title.slice(0, 180);
           if (aiMeta.summary) {
-            summary = userNote
+            summary = userNote && !aiMeta.summary.includes(userNote)
               ? `${aiMeta.summary}\n\nGhi chú thêm: ${userNote}`
               : aiMeta.summary;
           }
+          if (!body.category && aiMeta.category) category = aiMeta.category;
           if (tags.length === 0 && Array.isArray(aiMeta.tags) && aiMeta.tags.length > 0) {
             tags = aiMeta.tags;
           }
+          provider = aiMeta.provider || "";
+        }
+      } else if (!skipAi && rawContent) {
+        // 3) Raw Idea / Personal Note without URL -> AI structures & tags automatically
+        const ideaMeta = await analyzeTextIdeaWithAI(rawContent, env);
+        if (ideaMeta) {
+          if (!title && ideaMeta.title) title = ideaMeta.title.slice(0, 180);
+          if (ideaMeta.summary) summary = ideaMeta.summary;
+          if (!body.category && ideaMeta.category) category = ideaMeta.category;
+          if (tags.length === 0 && ideaMeta.tags?.length) tags = ideaMeta.tags;
+          provider = ideaMeta.provider || "";
         }
       }
 
       const saved = await saveMemoryEntry(
         email,
-        { title, summary, tags, sourceUrl },
+        { title, summary, tags, sourceUrl, category, sourceType, provider },
         env
       );
-      return jsonRes({ ok: true, item: saved });
+      return jsonRes({ ok: true, item: saved, provider });
     } catch {
       return jsonRes({ error: "Không thể lưu vào Bộ não thứ 2." }, 500);
     }
@@ -164,20 +276,11 @@ export async function handleSecondBrainRoutes(pathname, request, env) {
         matched = loaded.filter(Boolean);
       }
 
-      const reply = await answerFromStoredBrainWithReasoning(question, matched, env);
-      return jsonRes({ ok: true, reply, matchedCount: matched.length });
+      const { reply, provider } = await answerFromStoredBrainWithReasoning(question, matched, env);
+      return jsonRes({ ok: true, reply, provider, matchedCount: matched.length });
     } catch {
       return jsonRes({ error: "Không thể tra cứu Bộ não thứ 2 lúc này." }, 500);
     }
-  }
-
-  if (itemMatch && request.method === "DELETE") {
-    const id = decodeURIComponent(itemMatch[1]);
-    await env.AUTH_SESSIONS.delete(`brain_item:${email}:${id}`);
-    const indexList = await getBrainIndex(email, env);
-    const nextList = indexList.filter((it) => it.id !== id);
-    await saveBrainIndex(email, nextList, env);
-    return jsonRes({ ok: true, id, count: nextList.length });
   }
 
   return jsonRes({ error: "Method Not Allowed" }, 405);

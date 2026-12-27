@@ -1,6 +1,14 @@
 window.SecondBrainApi = (function () {
+  async function checkHealth() {
+    return window.DhpApi.request("/api/brain/health");
+  }
+
   async function listItems() {
     return window.DhpApi.request("/api/brain");
+  }
+
+  async function getItem(id) {
+    return window.DhpApi.request(`/api/brain/item/${encodeURIComponent(id)}`);
   }
 
   async function ingestItem(payload) {
@@ -11,7 +19,14 @@ window.SecondBrainApi = (function () {
   }
 
   async function saveManual(payload) {
-    return ingestItem(payload);
+    return ingestItem({ ...payload, skipAi: true, sourceType: "manual" });
+  }
+
+  async function updateItem(id, payload) {
+    return window.DhpApi.request(`/api/brain/item/${encodeURIComponent(id)}`, {
+      method: "PUT",
+      body: JSON.stringify(payload)
+    });
   }
 
   async function askBrain(question, history = []) {
@@ -32,5 +47,14 @@ window.SecondBrainApi = (function () {
     });
   }
 
-  return { listItems, ingestItem, saveManual, askBrain, deleteItem };
+  return {
+    checkHealth,
+    listItems,
+    getItem,
+    ingestItem,
+    saveManual,
+    updateItem,
+    askBrain,
+    deleteItem
+  };
 })();
