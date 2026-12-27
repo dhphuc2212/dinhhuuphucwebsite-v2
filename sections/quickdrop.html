@@ -1,0 +1,76 @@
+<section class="qd-shell tab-panel fade-slide-in" id="quickdropSection">
+  <div class="qd-top-card hover-card">
+    <div class="qd-top-left">
+      <div class="section-eyebrow">TIỆN ÍCH • TRẠM CHUYỂN NHANH</div>
+      <div class="qd-title-row">
+        <h2 class="qd-title">⚡ QuickDrop</h2>
+        <span id="qdAccountPill" class="qd-account-pill">Đang kiểm tra tài khoản...</span>
+      </div>
+      <p class="qd-subtitle">
+        Gửi nhanh tin nhắn, đường link, ảnh gốc không nén và tài liệu giữa máy tính &amp; điện thoại — lưu trữ vĩnh viễn theo tài khoản Google.
+      </p>
+    </div>
+
+    <div class="qd-top-controls">
+      <div class="qd-search-wrap">
+        <span class="qd-search-icon" aria-hidden="true">🔍</span>
+        <input
+          type="search"
+          id="qdSearchInput"
+          class="qd-search-input"
+          placeholder="Tìm tin nhắn hoặc tên tệp..."
+          autocomplete="off"
+        />
+      </div>
+      <button type="button" id="qdRefreshBtn" class="btn btn-outline btn-sm qd-refresh-btn" title="Cập nhật tin nhắn mới">
+        🔄 Làm mới
+      </button>
+    </div>
+  </div>
+
+  <!-- Banner nhắc cấp quyền lưu tệp trên Google Drive cho phiên đăng nhập cũ -->
+  <div id="qdDriveScopeBanner" class="qd-scope-banner hidden" role="status">
+    <div class="qd-scope-text">
+      <strong>Cần cấp quyền lưu tệp Google Drive</strong>
+      <span>Để gửi ảnh gốc và tài liệu vào thư mục riêng <code>DHP_QuickDrop</code> trên Google Drive của bạn, hãy xác nhận quyền một lần.</span>
+    </div>
+    <button type="button" id="qdGrantDriveBtn" class="btn btn-primary btn-sm">
+      🔑 Kết nối Google Drive
+    </button>
+  </div>
+
+  <!-- Khung chat cá nhân cố định thanh nhập liệu bên dưới -->
+  <div class="card qd-chat-card" id="qdDropZone">
+    <div id="qdDropOverlay" class="qd-drop-overlay hidden" aria-hidden="true">
+      <div class="qd-drop-overlay-inner">
+        <span class="qd-drop-icon">📥</span>
+        <strong>Thả ảnh hoặc tệp vào đây để gửi ngay</strong>
+        <span>Hỗ trợ chọn nhiều tệp cùng lúc • Giữ nguyên chất lượng gốc</span>
+      </div>
+    </div>
+
+    <div id="qdMessagesFeed" class="qd-messages-feed" aria-live="polite"></div>
+
+    <div id="qdUploadQueue" class="qd-upload-queue hidden" aria-live="polite"></div>
+
+    <form id="qdComposerForm" class="qd-composer-bar">
+      <label class="qd-attach-btn" for="qdFileInput" title="Chọn ảnh hoặc nhiều tệp từ thiết bị">
+        <span aria-hidden="true">📎</span>
+        <span class="qd-attach-label">Tệp / Ảnh</span>
+        <input type="file" id="qdFileInput" class="qd-file-input-hidden" multiple />
+      </label>
+
+      <textarea
+        id="qdMessageInput"
+        class="qd-composer-input"
+        rows="1"
+        placeholder="Nhập tin nhắn, dán link, nhấn Ctrl+V dán ảnh chụp màn hình hoặc kéo-thả tệp..."
+      ></textarea>
+
+      <button type="submit" id="qdSendBtn" class="btn btn-primary qd-send-btn">
+        <span>Gửi</span>
+        <span class="arrow">→</span>
+      </button>
+    </form>
+  </div>
+</section>

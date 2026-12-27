@@ -1,12 +1,14 @@
 window.CalendarApi = (function () {
   let sessionId = localStorage.getItem("dhp_gcal_sid") || "";
   let accessToken = "";
+  let accessTokenExpiresAtMs = 0;
   let userEmail = localStorage.getItem("dhp_gcal_email") || "";
   let userName = localStorage.getItem("dhp_gcal_name") || "";
   let userPicture = localStorage.getItem("dhp_gcal_pic") || "";
   let userProfile = { birthday: "", phone: "", gender: "", bio: "" };
   let expiresAtMs = Number(localStorage.getItem("dhp_gcal_exp") || "0") || 0;
   let hasDriveScope = localStorage.getItem("dhp_gcal_drive") === "1";
+  let hasDriveFileScope = localStorage.getItem("dhp_gcal_drive_file") === "1" || hasDriveScope;
   let refreshTimer = null;
   let ongoingRefreshPromise = null;
 
@@ -29,6 +31,9 @@ window.CalendarApi = (function () {
 
       if (hasDriveScope) localStorage.setItem("dhp_gcal_drive", "1");
       else localStorage.removeItem("dhp_gcal_drive");
+
+      if (hasDriveFileScope) localStorage.setItem("dhp_gcal_drive_file", "1");
+      else localStorage.removeItem("dhp_gcal_drive_file");
     } catch {}
   }
 
@@ -36,12 +41,14 @@ window.CalendarApi = (function () {
     return {
       sessionId,
       accessToken,
+      accessTokenExpiresAtMs,
       userEmail,
       userName,
       userPicture,
       userProfile,
       expiresAtMs,
       hasDriveScope,
+      hasDriveFileScope: Boolean(hasDriveFileScope || hasDriveScope),
       isLoggedIn: Boolean(accessToken || (sessionId && expiresAtMs > Date.now()))
     };
   }
@@ -88,16 +95,19 @@ window.CalendarApi = (function () {
 
         if (data.authenticated && data.accessToken) {
           accessToken = data.accessToken;
+          const expiresInSec = Math.max(60, Number(data.expiresIn) || 3600);
+          accessTokenExpiresAtMs = Date.now() + expiresInSec * 1000;
           userEmail = data.email || userEmail || "Tài khoản Google";
           userName = data.name || userName || "";
           userPicture = data.picture || userPicture || "";
           if (data.profile) userProfile = { ...userProfile, ...data.profile };
           expiresAtMs = Number(data.expiresAtMs) || 0;
           hasDriveScope = Boolean(data.hasDriveScope);
+          hasDriveFileScope = Boolean(data.hasDriveFileScope || data.hasDriveScope);
           persistCache();
           if (typeof onStateChange === "function") onStateChange(true);
           window.dispatchEvent(new CustomEvent("dhp:auth-updated", { detail: getAuthState() }));
-          scheduleAutoRefresh(data.expiresIn || 3600, onStateChange);
+          scheduleAutoRefresh(expiresInSec, onStateChange);
           return accessToken;
         }
 
@@ -123,21 +133,36 @@ window.CalendarApi = (function () {
     }
   }
 
+  async function ensureValidAccessToken(forceRefresh = false, minTtlMs = 180000) {
+    if (!forceRefresh && accessToken && accessTokenExpiresAtMs > Date.now() + minTtlMs) {
+      return accessToken;
+    }
+    return await refreshSession();
+  }
+
   function clearAuth() {
     if (refreshTimer) clearTimeout(refreshTimer);
     sessionId = "";
     accessToken = "";
+    accessTokenExpiresAtMs = 0;
     userEmail = "";
     userName = "";
     userPicture = "";
     userProfile = { birthday: "", phone: "", gender: "", bio: "" };
     expiresAtMs = 0;
     hasDriveScope = false;
+    hasDriveFileScope = false;
     persistCache();
   }
 
-  function login(remember60 = true) {
-    window.location.assign(`/api/auth/google/start?remember60=${remember60 ? "1" : "0"}`);
+  function login(remember60 = true, returnTab = "") {
+    const qs = new URLSearchParams({ remember60: remember60 ? "1" : "0" });
+    if (returnTab) qs.set("return_tab", returnTab);
+    window.location.assign(`/api/auth/google/start?${qs.toString()}`);
+  }
+
+  function loginForQuickDrop(remember60 = true) {
+    login(remember60, "quickdrop");
   }
 
   function loginWithDrive(remember60 = true, returnToolCat = "drive") {
@@ -175,6 +200,7 @@ window.CalendarApi = (function () {
         userPicture = hashParams.get("gcal_pic") || "";
         expiresAtMs = Number(hashParams.get("gcal_exp") || "0") || 0;
         hasDriveScope = hashParams.get("gcal_drive") === "1";
+        hasDriveFileScope = hashParams.get("gcal_drive_file") === "1" || hasDriveScope;
         persistCache();
       }
     }
@@ -206,21 +232,21 @@ window.CalendarApi = (function () {
   }
 
   async function googleApiFetch(url, options = {}) {
-    if (!accessToken) await refreshSession();
-    if (!accessToken) return { status: 401, ok: false, json: async () => ({}) };
+    const token = await ensureValidAccessToken(false);
+    if (!token) return { status: 401, ok: false, json: async () => ({}) };
 
-    const makeReq = (token) =>
+    const makeReq = (tk) =>
       fetch(url, {
         ...options,
         headers: {
           ...(options.headers || {}),
-          Authorization: `Bearer ${token}`
+          Authorization: `Bearer ${tk}`
         }
       });
 
-    let res = await makeReq(accessToken);
+    let res = await makeReq(token);
     if (res.status === 401) {
-      const refreshed = await refreshSession();
+      const refreshed = await ensureValidAccessToken(true);
       if (refreshed) res = await makeReq(refreshed);
     }
     return res;
@@ -276,7 +302,9 @@ window.CalendarApi = (function () {
     getAuthState,
     setUserProfile,
     refreshSession,
+    ensureValidAccessToken,
     login,
+    loginForQuickDrop,
     loginWithDrive,
     logout,
     handleRedirectParams,

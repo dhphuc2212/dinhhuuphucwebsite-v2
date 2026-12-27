@@ -3,10 +3,17 @@
   const Nav = window.DhpNav;
 
   const mountEl = document.getElementById("sectionMount");
-  const validTabs = ["about", "work", "minigame", "brain", "tools"];
+  const validTabs = ["about", "work", "quickdrop", "brain", "tools", "minigame"];
+  const tabAliases = { games: "minigame" };
   const tabCache = {};
   let currentTab = "about";
   const initializedSubGames = new Set();
+
+  const normalizeTab = (raw = "") => {
+    const clean = String(raw || "").trim().toLowerCase();
+    const mapped = tabAliases[clean] || clean;
+    return validTabs.includes(mapped) ? mapped : "";
+  };
 
   const showToast = (msg) => window.showToast?.(msg);
 
@@ -92,15 +99,23 @@
   }
 
   function setActiveNav(tabName) {
-    document.querySelectorAll(".nav-btn").forEach((btn) => {
+    if (Nav?.syncActiveNavState) {
+      Nav.syncActiveNavState(tabName);
+      return;
+    }
+    document.querySelectorAll(".nav-btn[data-tab]").forEach((btn) => {
       btn.classList.toggle("active", btn.dataset.tab === tabName);
     });
   }
 
   async function loadTab(tabName, pushHash = true) {
-    const targetTab = validTabs.includes(tabName) ? tabName : "about";
+    const targetTab = normalizeTab(tabName) || "about";
+    if (currentTab === "quickdrop" && targetTab !== "quickdrop") {
+      window.DhpQuickDropManager?.unmountTab?.();
+    }
     currentTab = targetTab;
     setActiveNav(targetTab);
+    Nav?.closeUtilitiesDropdown?.(true);
     Nav?.setMobileMenuState?.(false);
 
     if (pushHash && location.hash !== `#${targetTab}`) {
@@ -110,13 +125,13 @@
     if (!mountEl) return;
 
     if (!tabCache[targetTab]) {
-      mountEl.innerHTML = `<div class="skeleton-loader">Đang tải nội dung ${targetTab}...</div>`;
+      mountEl.innerHTML = `<div class="skeleton-loader">Đang tải nội dung...</div>`;
       try {
         const res = await fetch(`/sections/${targetTab}.html`, { cache: "no-store" });
         if (!res.ok) throw new Error("HTTP " + res.status);
         tabCache[targetTab] = await res.text();
       } catch {
-        mountEl.innerHTML = `<div class="card section-error-card"><p>Không tải được nội dung tab <strong>${targetTab}</strong>.</p></div>`;
+        mountEl.innerHTML = `<div class="card section-error-card"><p>Không tải được nội dung mục này.</p></div>`;
         return;
       }
     }
@@ -138,6 +153,8 @@
       window.SecondBrainManager?.initTab?.();
     } else if (targetTab === "tools") {
       window.DhpToolsManager?.initTab?.();
+    } else if (targetTab === "quickdrop") {
+      window.DhpQuickDropManager?.initTab?.();
     }
 
     window.DhpI18n?.applyToDom?.(mountEl);
@@ -149,6 +166,7 @@
       e.preventDefault();
       e.stopPropagation();
       Theme?.closeThemeMenu?.();
+      Nav?.closeUtilitiesDropdown?.();
       const menu = document.getElementById("dhpLangMenu");
       if (menu) {
         const willOpen = menu.classList.contains("hidden");
@@ -173,6 +191,10 @@
       Nav?.closeLangMenu?.();
     }
 
+    if (!e.target.closest("#navUtilitiesDropdown")) {
+      Nav?.closeUtilitiesDropdown?.();
+    }
+
     const gameTabBtn = e.target.closest(".game-tab-btn[data-game]");
     if (gameTabBtn) {
       e.preventDefault();
@@ -185,6 +207,7 @@
       e.preventDefault();
       e.stopPropagation();
       Nav?.closeLangMenu?.();
+      Nav?.closeUtilitiesDropdown?.();
       const menu = document.getElementById("dhpThemeMenu");
       if (menu) {
         const willOpen = menu.classList.contains("hidden");
@@ -231,8 +254,8 @@
   });
 
   window.addEventListener("hashchange", () => {
-    const hashTab = location.hash.replace("#", "").trim();
-    if (validTabs.includes(hashTab) && hashTab !== currentTab) {
+    const hashTab = normalizeTab(location.hash.replace("#", ""));
+    if (hashTab && hashTab !== currentTab) {
       loadTab(hashTab, false);
     }
   });
@@ -241,15 +264,15 @@
   Nav?.init?.();
 
   const capturedFromHash = window.SecondBrainBookmarklet?.stashCaptureFromHash?.();
-  const initialHash = location.hash.replace("#", "").trim();
-  const initialQueryTab = new URLSearchParams(location.search).get("tab") || "";
+  const initialHash = normalizeTab(location.hash.replace("#", ""));
+  const initialQueryTab = normalizeTab(new URLSearchParams(location.search).get("tab") || "");
   let pendingTab = "";
   try {
-    pendingTab = sessionStorage.getItem("dhp_pending_tab") || "";
+    pendingTab = normalizeTab(sessionStorage.getItem("dhp_pending_tab") || "");
     if (pendingTab) sessionStorage.removeItem("dhp_pending_tab");
   } catch {}
   const initialTargetTab = capturedFromHash
     ? "brain"
-    : [initialQueryTab, pendingTab, initialHash].find((t) => validTabs.includes(t)) || "about";
+    : [initialQueryTab, pendingTab, initialHash].find(Boolean) || "about";
   loadTab(initialTargetTab, false);
 })();

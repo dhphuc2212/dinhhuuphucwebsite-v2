@@ -10,6 +10,8 @@
   const SEED_VI_TO_EN = {
     "Cá nhân": "Profile",
     "Công việc": "Work",
+    "Tiện ích": "Utilities",
+    "Giải trí": "Entertainment",
     "Công cụ": "Tools",
     "Giao diện": "Theme",
     "Ngôn ngữ": "Language",
@@ -43,7 +45,7 @@
     "PNG", "JPG", "JPEG", "WebP", "CSV", "XLSX", "DOC", "DOCX", "TXT", "ZIP", "JSON",
     "ST25", "CFR", "URL", "EXIF", "OTP", "UTF-8", "VNI", "TCVN3", "Unicode",
     "Facebook", "Instagram", "YouTube", "Google", "Zalo", "Gemini Pro",
-    "Mini Game", "Second Brain", "Sudoku 9x9", "Notepad Online", "Copy",
+    "Mini Game", "Second Brain", "QuickDrop", "Sudoku 9x9", "Notepad Online", "Copy",
     "mm", "cm", "dm", "m", "km", "in", "ft", "g", "kg", "t", "lb", "oz", "inch", "foot"
   ]);
 
@@ -69,6 +71,8 @@
     "#loggedUserEmail",
     ".dhp-dd-email",
     ".mobile-acc-email",
+    ".qd-msg-text",
+    ".qd-file-name",
     "#toastNotice"
   ].join(",");
 

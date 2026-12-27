@@ -11,6 +11,8 @@ window.DhpNav = (function () {
     en: { flagSrc: FLAG_EN_SRC, code: "EN" }
   };
 
+  const UTILITY_TABS = new Set(["quickdrop", "brain", "tools"]);
+
   function isDrawerViewport() {
     return window.innerWidth <= DRAWER_BREAKPOINT;
   }
@@ -18,6 +20,40 @@ window.DhpNav = (function () {
   function closeLangMenu() {
     document.getElementById("dhpLangMenu")?.classList.add("hidden");
     document.getElementById("dhpLangTrigger")?.setAttribute("aria-expanded", "false");
+  }
+
+  function setUtilitiesDropdownState(open) {
+    const wrap = document.getElementById("navUtilitiesDropdown");
+    const trigger = document.getElementById("navUtilitiesTrigger");
+    if (!wrap || !trigger) return;
+    if (open) wrap.classList.remove("is-force-closed");
+    wrap.classList.toggle("is-open", Boolean(open));
+    trigger.setAttribute("aria-expanded", open ? "true" : "false");
+  }
+
+  function closeUtilitiesDropdown(forceBlur = false) {
+    const wrap = document.getElementById("navUtilitiesDropdown");
+    if (forceBlur && wrap && !isDrawerViewport()) {
+      wrap.classList.add("is-force-closed");
+      if (document.activeElement && wrap.contains(document.activeElement)) {
+        document.activeElement.blur?.();
+      }
+    }
+    setUtilitiesDropdownState(false);
+  }
+
+  function syncActiveNavState(tabName) {
+    const isUtility = UTILITY_TABS.has(tabName);
+    document.querySelectorAll(".nav-btn[data-tab]").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.tab === tabName);
+    });
+    document.querySelectorAll(".nav-dropdown-item[data-tab]").forEach((item) => {
+      item.classList.toggle("active", item.dataset.tab === tabName);
+    });
+    const utilTrigger = document.getElementById("navUtilitiesTrigger");
+    if (utilTrigger) {
+      utilTrigger.classList.toggle("active", isUtility);
+    }
   }
 
   function syncLangControls(lang) {
@@ -103,6 +139,8 @@ window.DhpNav = (function () {
       window.DhpTheme?.syncThemeControls?.(window.DhpTheme?.getSavedTheme?.() || "night");
       syncLangControls(window.DhpI18n?.getLang?.() || "vi");
       window.DhpI18n?.applyToDom?.(nav);
+      const hasActiveUtility = Boolean(document.querySelector(".nav-dropdown-item.active"));
+      setUtilitiesDropdownState(hasActiveUtility);
       nav.classList.add("is-mobile-open");
       nav.scrollTop = 0;
       backdrop?.classList.add("show");
@@ -115,6 +153,7 @@ window.DhpNav = (function () {
       toggleBtn?.classList.remove("is-active");
       toggleBtn?.setAttribute("aria-expanded", "false");
       document.body.classList.remove("mobile-menu-locked");
+      closeUtilitiesDropdown();
     }
   }
 
@@ -163,6 +202,41 @@ window.DhpNav = (function () {
     ensureMobileThemeRow(nav);
     ensureMobileLangRow(nav);
 
+    const utilWrap = document.getElementById("navUtilitiesDropdown");
+    const utilTrigger = document.getElementById("navUtilitiesTrigger");
+    if (utilWrap && utilTrigger) {
+      utilTrigger.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        closeLangMenu();
+        window.DhpTheme?.closeThemeMenu?.();
+        const willOpen = !utilWrap.classList.contains("is-open");
+        setUtilitiesDropdownState(willOpen);
+      });
+
+      utilWrap.addEventListener("mouseenter", () => {
+        if (!isDrawerViewport()) {
+          utilTrigger.setAttribute("aria-expanded", "true");
+        }
+      });
+
+      utilWrap.addEventListener("mouseleave", () => {
+        utilWrap.classList.remove("is-force-closed");
+        if (!isDrawerViewport() && !utilWrap.classList.contains("is-open")) {
+          utilTrigger.setAttribute("aria-expanded", "false");
+        }
+      });
+    }
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        closeUtilitiesDropdown();
+        closeLangMenu();
+        window.DhpTheme?.closeThemeMenu?.();
+        setMobileMenuState(false);
+      }
+    });
+
     toggleBtn.addEventListener("click", (e) => {
       e.preventDefault();
       e.stopPropagation();
@@ -185,8 +259,12 @@ window.DhpNav = (function () {
 
   return {
     DRAWER_BREAKPOINT,
+    UTILITY_TABS,
     isDrawerViewport,
     setMobileMenuState,
+    syncActiveNavState,
+    setUtilitiesDropdownState,
+    closeUtilitiesDropdown,
     syncLangControls,
     closeLangMenu,
     init

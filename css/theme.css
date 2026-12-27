@@ -225,9 +225,53 @@ body {
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
 }
 
-.nav-num {
-  font-family: "JetBrains Mono", monospace;
+.nav-dropdown-menu {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hover);
+  box-shadow: var(--dropdown-shadow);
+}
+
+.nav-dropdown-item {
+  color: var(--text-primary);
+}
+
+.nav-dd-icon {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-color);
+}
+
+.nav-dd-title {
+  color: var(--text-primary);
+}
+
+.nav-dd-sub {
+  color: var(--text-secondary);
+}
+
+.nav-dropdown-item:hover {
+  background: var(--accent-soft);
+  border-color: var(--border-color);
+}
+
+.nav-dropdown-item.active {
+  background: var(--bg-elevated);
+  border-color: var(--accent);
+}
+
+.nav-dropdown-item.active .nav-dd-title {
   color: var(--accent);
+}
+
+.nav-dropdown-item.active .nav-dd-icon {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+@media (max-width: 1150px) {
+  .site-header .main-nav.is-mobile-open .nav-dropdown-menu {
+    background: var(--bg-elevated);
+    border: 1px solid var(--border-color);
+  }
 }
 
 /* THEME DROPDOWN */

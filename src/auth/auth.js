@@ -3,10 +3,12 @@ import { SESSION_COOKIE_NAME, extractSessionId, resolveUserSession } from "../sh
 
 const GOOGLE_CLIENT_ID = "645926964017-6hqgk9jf1umh6qu1tc6vu0ec5c233pta.apps.googleusercontent.com";
 const DRIVE_FULL_SCOPE = "https://www.googleapis.com/auth/drive";
+const DRIVE_FILE_SCOPE = "https://www.googleapis.com/auth/drive.file";
 const CALENDAR_SCOPES = [
   "https://www.googleapis.com/auth/calendar.events",
   "https://www.googleapis.com/auth/tasks",
   "https://www.googleapis.com/auth/drive.appdata",
+  DRIVE_FILE_SCOPE,
   "https://www.googleapis.com/auth/userinfo.email",
   "https://www.googleapis.com/auth/userinfo.profile"
 ].join(" ");
@@ -16,6 +18,11 @@ function hasFullDriveAccess(scopeStr = "") {
   return String(scopeStr || "")
     .split(/\s+/)
     .includes(DRIVE_FULL_SCOPE);
+}
+
+function hasDriveFileAccess(scopeStr = "") {
+  const parts = String(scopeStr || "").split(/\s+/);
+  return parts.includes(DRIVE_FILE_SCOPE) || parts.includes(DRIVE_FULL_SCOPE);
 }
 
 function escapeHtml(str = "") {
@@ -164,6 +171,7 @@ export async function handleAuthRoutes(pathname, request, env, url) {
 
     const grantedScopes = String(tokenData.scope || "");
     const hasDriveScope = hasFullDriveAccess(grantedScopes);
+    const hasDriveFileScope = hasDriveFileAccess(grantedScopes);
 
     const maxAgeSec = remember60 ? SIXTY_DAYS_SEC : 24 * 60 * 60;
     const expiresAtMs = Date.now() + maxAgeSec * 1000;
@@ -176,6 +184,7 @@ export async function handleAuthRoutes(pathname, request, env, url) {
       accessExpiresAt: Date.now() + expiresIn * 1000,
       scope: grantedScopes,
       hasDriveScope,
+      hasDriveFileScope,
       email: profile.email,
       name: profile.name,
       picture: profile.picture,
@@ -195,7 +204,8 @@ export async function handleAuthRoutes(pathname, request, env, url) {
       gcal_name: profile.name,
       gcal_pic: profile.picture,
       gcal_exp: String(expiresAtMs),
-      gcal_drive: hasDriveScope ? "1" : "0"
+      gcal_drive: hasDriveScope ? "1" : "0",
+      gcal_drive_file: hasDriveFileScope ? "1" : "0"
     });
 
     const redirectQuery = new URLSearchParams({ gcal_ok: "1" });
@@ -269,6 +279,7 @@ export async function handleAuthRoutes(pathname, request, env, url) {
       if (refreshed.scope) {
         sess.scope = refreshed.scope;
         sess.hasDriveScope = hasFullDriveAccess(refreshed.scope);
+        sess.hasDriveFileScope = hasDriveFileAccess(refreshed.scope);
       }
       needSaveSession = true;
     }
@@ -298,6 +309,7 @@ export async function handleAuthRoutes(pathname, request, env, url) {
     }
 
     const hasDriveScope = Boolean(sess.hasDriveScope || hasFullDriveAccess(sess.scope));
+    const hasDriveFileScope = Boolean(sess.hasDriveFileScope || hasDriveFileAccess(sess.scope) || hasDriveScope);
 
     return jsonRes(
       {
@@ -310,6 +322,7 @@ export async function handleAuthRoutes(pathname, request, env, url) {
         remember60: Boolean(sess.remember60),
         expiresAtMs: sess.expiresAtMs,
         hasDriveScope,
+        hasDriveFileScope,
         profile: extraProfile
       },
       200,
