@@ -89,13 +89,13 @@ window.SecondBrainBookmarklet = (function () {
       copyBtn.onclick = async () => {
         try {
           await navigator.clipboard.writeText(code);
-          notifyFn?.("✅ Đã sao chép mã Bookmarklet! Tạo 1 dấu trang mới trên trình duyệt rồi dán vào ô URL.", "success");
+          notifyFn?.("✅ Đã sao chép mã nút lưu nhanh! Tạo 1 dấu trang mới trên trình duyệt rồi dán vào ô URL.", "success");
         } catch {
           if (codePreview) {
             codePreview.select();
             document.execCommand?.("copy");
           }
-          notifyFn?.("Đã chọn mã Bookmarklet — hãy bấm Ctrl+C để sao chép.", "info");
+          notifyFn?.("Đã chọn mã nút lưu nhanh — hãy bấm Ctrl+C để sao chép.", "info");
         }
       };
     }

@@ -4,15 +4,11 @@
       <div class="section-eyebrow">04 / SECOND BRAIN — KHO TRI THỨC AI</div>
       <h2 class="sb-tab-title">🧠 Second Brain — Bộ Não Thứ 2</h2>
       <p class="sb-tab-sub">
-        Lưu ý tưởng, link YouTube / TikTok / Facebook / Bài viết hoặc dán ảnh chụp màn hình, audio, video ngắn — <strong>Gemini AI</strong> tự phân tích thành văn bản chuẩn và lưu vào <strong>Cloudflare KV</strong> theo tài khoản Google của bạn.
+        Lưu ý tưởng, link YouTube / TikTok / Facebook / Bài viết hoặc dán ảnh chụp màn hình, audio, video ngắn — <strong>Trợ lý AI</strong> tự phân tích thành văn bản chuẩn và lưu đồng bộ theo tài khoản Google của bạn.
       </p>
     </div>
     <div class="sb-header-right">
       <div class="sb-account-pill" id="sbAccountStatus">Đang kiểm tra tài khoản...</div>
-      <button type="button" id="sbHealthCheckBtn" class="btn btn-outline btn-sm" title="Kiểm tra kết nối song song Gemini API và Cloudflare KV">
-        ⚡ Kiểm tra Gemini & KV
-      </button>
-      <div id="sbHealthResult" class="sb-health-pill hidden"></div>
     </div>
   </div>
 
@@ -24,7 +20,7 @@
         <div class="sb-mode-switch" role="tablist">
           <button type="button" class="sb-mode-btn active" data-ingest-mode="quick">⚡ AI Nạp nhanh</button>
           <button type="button" class="sb-mode-btn" data-ingest-mode="manual">📝 Thủ công</button>
-          <button type="button" class="sb-mode-btn" data-ingest-mode="bookmarklet">🔖 Bookmarklet FB/TikTok</button>
+          <button type="button" class="sb-mode-btn" data-ingest-mode="bookmarklet">🔖 Lưu nhanh FB/TikTok</button>
         </div>
       </div>
 
@@ -35,7 +31,7 @@
           id="sbQuickIngestInput"
           class="dhp-brain-textarea"
           style="min-height:96px;"
-          placeholder="Gõ ý tưởng bất chợt, dán link YouTube/TikTok/Facebook/bài báo, hoặc nhấn Ctrl+V dán ảnh chụp màn hình bài viết để Gemini tự phân tích & lưu..."
+          placeholder="Gõ ý tưởng bất chợt, dán link YouTube/TikTok/Facebook/bài báo, hoặc nhấn Ctrl+V dán ảnh chụp màn hình bài viết để AI tự phân tích & lưu..."
         ></textarea>
 
         <div id="sbMediaPreviewChip" class="sb-media-chip hidden"></div>
@@ -53,7 +49,7 @@
             </label>
             <span class="sb-attach-hint">Hỗ trợ Ctrl+V ảnh (≤ 10MB)</span>
           </div>
-          <button type="submit" id="sbQuickIngestBtn" class="btn btn-primary btn-sm">⚡ Gửi AI phân tích & lưu</button>
+          <button type="submit" id="sbQuickIngestBtn" class="btn btn-primary btn-sm">⚡ Phân tích & Lưu</button>
         </div>
       </form>
 
@@ -72,10 +68,10 @@
           </select>
         </div>
         <input type="url" id="dhpBrainNewUrl" class="dhp-brain-input" placeholder="Link YouTube / Facebook / TikTok / Bài viết (tùy chọn)" />
-        <textarea id="dhpBrainNewContent" class="dhp-brain-textarea" placeholder="Nhập nội dung muốn lưu nguyên văn (không qua AI viết lại)..."></textarea>
+        <textarea id="dhpBrainNewContent" class="dhp-brain-textarea" placeholder="Nhập nội dung muốn lưu nguyên văn..."></textarea>
         <div class="sb-add-footer">
           <input type="text" id="dhpBrainNewTags" class="dhp-brain-input" style="flex:1;min-width:180px;" placeholder="Từ khóa (VD: marketing, tiktok, idea)" />
-          <button type="button" id="dhpBrainSaveManualBtn" class="btn btn-primary btn-sm">+ Lưu nguyên văn</button>
+          <button type="button" id="dhpBrainSaveManualBtn" class="btn btn-primary btn-sm">💾 Lưu</button>
         </div>
       </div>
 
@@ -85,7 +81,7 @@
           <div>
             <strong>🔖 Lưu bài Facebook, TikTok & Web chỉ với 1 lần bấm</strong>
             <p class="sb-bm-desc">
-              Vì Facebook & TikTok chặn server tự đọc bài, Bookmarklet sẽ lấy trực tiếp nội dung bài viết/caption ngay trên trình duyệt bạn đang đăng nhập rồi mở Second Brain để Gemini phân tích & lưu tự động.
+              Đặt nút lưu nhanh lên thanh dấu trang trình duyệt để lấy trực tiếp nội dung bài viết / caption đang mở trên Facebook, TikTok hoặc trang web rồi gửi về Second Brain cho AI tự tóm tắt và lưu lại.
             </p>
           </div>
         </div>
@@ -95,17 +91,17 @@
             🔖 + Lưu vào Second Brain
           </a>
           <button type="button" id="sbBookmarkletCopyBtn" class="btn btn-outline btn-sm">
-            📋 Copy mã Bookmarklet
+            📋 Sao chép mã nút lưu nhanh
           </button>
         </div>
 
         <ol class="sb-bm-steps">
-          <li><strong>Trên máy tính:</strong> Hiện thanh dấu trang (<code>Ctrl+Shift+B</code>), rồi <strong>kéo nút xanh ở trên thả lên thanh dấu trang</strong>.</li>
-          <li><strong>Khi lướt Facebook / TikTok / Báo:</strong> Mở bài viết hoặc bôi đen đoạn hay → bấm vào dấu trang <strong>"🔖 + Lưu vào Second Brain"</strong> → AI tự động đọc, tóm tắt và lưu vào Cloudflare KV!</li>
-          <li><strong>Trên điện thoại:</strong> Bấm <strong>Copy mã Bookmarklet</strong>, tạo 1 dấu trang mới rồi dán mã đó vào ô địa chỉ (URL).</li>
+          <li><strong>Trên máy tính:</strong> Hiện thanh dấu trang (<code>Ctrl+Shift+B</code>), rồi <strong>kéo nút ở trên thả lên thanh dấu trang</strong>.</li>
+          <li><strong>Khi lướt Facebook / TikTok / Báo:</strong> Mở bài viết hoặc bôi đen đoạn hay → bấm vào dấu trang <strong>"🔖 + Lưu vào Second Brain"</strong> → AI tự động đọc, tóm tắt và lưu vào bộ nhớ của bạn!</li>
+          <li><strong>Trên điện thoại:</strong> Bấm <strong>Sao chép mã</strong>, tạo 1 dấu trang mới rồi dán vào ô địa chỉ (URL).</li>
         </ol>
 
-        <textarea id="sbBookmarkletCodePreview" class="dhp-brain-textarea sb-bm-code" rows="2" readonly aria-label="Mã nguồn Bookmarklet"></textarea>
+        <textarea id="sbBookmarkletCodePreview" class="dhp-brain-textarea sb-bm-code" rows="2" readonly aria-label="Mã nút lưu nhanh"></textarea>
       </div>
 
       <!-- BỘ LỌC & DANH SÁCH KHO ĐÃ LƯU -->
@@ -140,7 +136,7 @@
       <div id="sbChatMessages" class="chat-messages sb-chat-box">
         <div class="chat-row bot">
           <span class="chat-sender">Second Brain AI</span>
-          <div class="chat-bubble bot">Chào bạn! Bạn có thể gõ ý tưởng, quăng link YouTube/TikTok/Web, dùng Bookmarklet Facebook/TikTok hoặc dán ảnh chụp màn hình ở khung Nạp kiến thức — sau đó hỏi tôi bất kỳ điều gì từ kho tri thức của bạn tại đây.</div>
+          <div class="chat-bubble bot">Chào bạn! Bạn có thể gõ ý tưởng, dán link YouTube/TikTok/Web, dùng nút Lưu nhanh Facebook/TikTok hoặc dán ảnh chụp màn hình ở khung Nạp kiến thức — sau đó hỏi tôi bất kỳ điều gì từ kho tri thức của bạn tại đây.</div>
         </div>
       </div>
 

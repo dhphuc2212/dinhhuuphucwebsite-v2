@@ -13,7 +13,7 @@ export async function handleTrackerRoutes(pathname, request, env) {
       {
         authenticated: false,
         items: [],
-        error: "Vui lòng đăng nhập Google để đồng bộ Subscription & Hạn chứng từ trên Cloudflare KV."
+        error: "Vui lòng đăng nhập Google để lưu và đồng bộ Subscription & Hạn chứng từ."
       },
       200
     );
@@ -73,7 +73,7 @@ export async function handleTrackerRoutes(pathname, request, env) {
     }
   }
 
-  // POST /api/tracker/sync — Batch reconcile updates pulled from Google Calendar back into KV
+  // POST /api/tracker/sync — Batch reconcile updates pulled from Google Calendar back into storage
   if (pathname === "/api/tracker/sync" && request.method === "POST") {
     try {
       const body = await request.json();
@@ -99,7 +99,7 @@ export async function handleTrackerRoutes(pathname, request, env) {
       }
       return jsonRes({ ok: true, updatedCount, items: nextList });
     } catch {
-      return jsonRes({ error: "Không thể lưu kết quả đồng bộ Calendar vào KV." }, 500);
+      return jsonRes({ error: "Không thể lưu kết quả đồng bộ Calendar." }, 500);
     }
   }
 

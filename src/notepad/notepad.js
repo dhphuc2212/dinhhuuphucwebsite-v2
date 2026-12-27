@@ -21,7 +21,7 @@ export async function handleNotepadRoutes(pathname, request, env) {
   }
 
   if (!env.AUTH_SESSIONS) {
-    return jsonRes({ error: "Chưa cấu hình KV storage." }, 500);
+    return jsonRes({ error: "Dịch vụ lưu trữ tạm thời chưa sẵn sàng." }, 500);
   }
 
   const kvKey = `notepad:${code}`;

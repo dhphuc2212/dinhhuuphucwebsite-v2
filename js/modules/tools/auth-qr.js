@@ -235,7 +235,7 @@ window.DhpToolsAuthQr = (function () {
       `https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&q=${q}&fields=files(id,name,modifiedTime)`
     );
     if (!res.ok) {
-      throw new Error(res.status === 403 ? "Thiếu quyền Drive appDataFolder — hãy đăng xuất rồi đăng nhập lại Google." : `HTTP ${res.status}`);
+      throw new Error(res.status === 403 ? "Thiếu quyền lưu trên Google Drive — hãy đăng xuất rồi đăng nhập lại Google." : `HTTP ${res.status}`);
     }
     const json = await res.json();
     return json.files?.[0] || null;
@@ -283,7 +283,7 @@ window.DhpToolsAuthQr = (function () {
         if (!createRes.ok) throw new Error("Tạo file kho 2FA trên Drive thất bại");
       }
 
-      notify("☁️ Đã mã hóa & lưu kho 2FA lên Google Drive (appDataFolder)!");
+      notify("☁️ Đã mã hóa & lưu kho 2FA lên thư mục riêng tư Google Drive!");
     } catch (err) {
       notify("Lỗi lưu Drive: " + (err?.message || ""));
     }

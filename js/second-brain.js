@@ -115,53 +115,9 @@ window.SecondBrainManager = (function () {
         size: file.size
       };
       renderMediaChip();
-      setFeedback(`Đã đính kèm ${pendingMedia.fileName} — bấm "Gửi AI phân tích & lưu" để Gemini xử lý.`, "info");
+      setFeedback(`Đã đính kèm ${pendingMedia.fileName} — bấm "Phân tích & Lưu" để AI xử lý.`, "info");
     };
     reader.readAsDataURL(file);
-  }
-
-  async function runHealthCheck() {
-    const btn = document.getElementById("sbHealthCheckBtn");
-    const out = document.getElementById("sbHealthResult");
-    if (btn) {
-      btn.disabled = true;
-      btn.textContent = "Đang kiểm tra...";
-    }
-    if (out) {
-      out.classList.remove("hidden", "is-ok", "is-fail");
-      out.textContent = "Đang ping song song Gemini API & Cloudflare KV...";
-    }
-
-    try {
-      const data = await window.SecondBrainApi.checkHealth();
-      const gOk = Boolean(data?.gemini?.ok);
-      const kOk = Boolean(data?.kv?.ok);
-      const gLabel = gOk
-        ? `✅ ${data.gemini.model || "Gemini"} (${data.gemini.latencyMs}ms)`
-        : `❌ Gemini (${data?.gemini?.error || "Lỗi"})`;
-      const kLabel = kOk
-        ? `✅ KV (${data.kv.latencyMs}ms)`
-        : `❌ KV (${data?.kv?.error || "Lỗi"})`;
-
-      if (out) {
-        out.classList.remove("hidden");
-        out.classList.toggle("is-ok", gOk && kOk);
-        out.classList.toggle("is-fail", !(gOk && kOk));
-        out.textContent = `${gLabel} • ${kLabel}`;
-      }
-      setFeedback(`${gLabel} • ${kLabel}`, gOk && kOk ? "success" : "error");
-    } catch {
-      if (out) {
-        out.classList.remove("hidden");
-        out.classList.add("is-fail");
-        out.textContent = "❌ Không gọi được /api/brain/health";
-      }
-    } finally {
-      if (btn) {
-        btn.disabled = false;
-        btn.textContent = "⚡ Kiểm tra Gemini & KV";
-      }
-    }
   }
 
   async function fetchBrainList() {
@@ -172,7 +128,7 @@ window.SecondBrainManager = (function () {
       itemsCache = Array.isArray(data && data.items) ? data.items : [];
 
       if (isAuthenticated) {
-        setAccountStatusText(`☁️ Đồng bộ KV: ${data.email || "Google"}`);
+        setAccountStatusText(`☁️ Đã đồng bộ: ${data.email || "Google"}`);
       } else {
         setAccountStatusText("Chưa đăng nhập Google");
       }
@@ -195,7 +151,7 @@ window.SecondBrainManager = (function () {
     if (!box) return;
 
     if (!isAuthenticated) {
-      box.innerHTML = `<div class="calendar-empty-state">Hãy nhấn <strong>Đăng nhập Google</strong> ở góc trên để lưu và đồng bộ Bộ Não Thứ 2 trên Cloudflare KV của riêng bạn.</div>`;
+      box.innerHTML = `<div class="calendar-empty-state">Hãy nhấn <strong>Đăng nhập Google</strong> ở góc trên để lưu và đồng bộ Bộ Não Thứ 2 của riêng bạn.</div>`;
       return;
     }
 
@@ -212,7 +168,7 @@ window.SecondBrainManager = (function () {
     if (filtered.length === 0) {
       box.innerHTML = `<div class="calendar-empty-state">${
         itemsCache.length === 0
-          ? "Kho tri thức đang trống. Hãy nhập ý tưởng, dán link YouTube/TikTok/Web hoặc dùng Bookmarklet Facebook/TikTok để lưu!"
+          ? "Kho tri thức đang trống. Hãy nhập ý tưởng, dán link YouTube/TikTok/Web hoặc dùng nút Lưu nhanh Facebook/TikTok để lưu!"
           : "Không có mục nào khớp với bộ lọc hiện tại."
       }</div>`;
       return;
@@ -287,13 +243,13 @@ window.SecondBrainManager = (function () {
     });
   }
 
-  function appendChatBubble(role, text, metaLabel = "") {
+  function appendChatBubble(role, text) {
     const box = document.getElementById("sbChatMessages");
     if (!box) return;
     const isUser = role === "user";
     const row = document.createElement("div");
     row.className = isUser ? "chat-row user" : "chat-row bot";
-    const senderText = isUser ? "Bạn" : metaLabel ? `Second Brain AI • ${metaLabel}` : "Second Brain AI";
+    const senderText = isUser ? "Bạn" : "Second Brain AI";
     row.innerHTML = `
       <span class="chat-sender">${esc(senderText)}</span>
       <div class="chat-bubble ${isUser ? "user" : "bot"}">${esc(text)}</div>
@@ -320,15 +276,15 @@ window.SecondBrainManager = (function () {
     }
 
     isIngesting = true;
-    const oldBtnText = btn ? btn.textContent : "⚡ Gửi AI phân tích & lưu";
+    const oldBtnText = btn ? btn.textContent : "⚡ Phân tích & Lưu";
     if (btn) {
       btn.disabled = true;
       btn.textContent = "Đang phân tích & lưu...";
     }
     setFeedback(
       pendingMedia
-        ? "Gemini AI đang đọc/nghe tệp đính kèm và phân tích vào bộ nhớ..."
-        : "Gemini AI đang phân tích nội dung và lưu vào Cloudflare KV...",
+        ? "AI đang đọc/nghe tệp đính kèm và lưu vào bộ nhớ..."
+        : "AI đang phân tích nội dung và lưu lại...",
       "info"
     );
 
@@ -365,8 +321,7 @@ window.SecondBrainManager = (function () {
 
         await fetchBrainList();
         renderList(document.getElementById("dhpBrainSearchInput")?.value || "");
-        const providerTag = data.provider ? ` (${data.provider})` : "";
-        setFeedback(`🧠 Đã phân tích & lưu${providerTag}: ${data.item.title}`, "success");
+        setFeedback(`🧠 Đã phân tích & lưu: ${data.item.title}`, "success");
         return;
       }
 
@@ -386,7 +341,7 @@ window.SecondBrainManager = (function () {
       isIngesting = false;
       if (btn) {
         btn.disabled = false;
-        btn.textContent = oldBtnText || "⚡ Gửi AI phân tích & lưu";
+        btn.textContent = oldBtnText || "⚡ Phân tích & Lưu";
       }
     }
   }
@@ -421,7 +376,7 @@ window.SecondBrainManager = (function () {
         (data && data.error) ||
         "Thông tin này hiện chưa có trong kho Bộ Não Thứ 2 của bạn.";
       sbHistory.push({ role: "bot", text: reply });
-      appendChatBubble("bot", reply, data?.provider || "");
+      appendChatBubble("bot", reply);
     } catch {
       appendChatBubble("bot", "Lỗi kết nối khi tra cứu Bộ Não Thứ 2. Bạn thử lại nhé!");
     } finally {
@@ -457,7 +412,7 @@ window.SecondBrainManager = (function () {
     if (isAuthenticated) {
       await handleQuickIngestSubmit();
     } else {
-      setFeedback("Đã nhận nội dung từ Bookmarklet! Hãy Đăng nhập Google ở góc trên, sau đó bấm Gửi AI phân tích & lưu.", "info");
+      setFeedback("Đã nhận nội dung từ nút Lưu nhanh! Hãy Đăng nhập Google ở góc trên, sau đó bấm Phân tích & Lưu.", "info");
     }
   }
 
@@ -505,8 +460,6 @@ window.SecondBrainManager = (function () {
       };
     }
 
-    document.getElementById("sbHealthCheckBtn")?.addEventListener("click", runHealthCheck);
-
     document.querySelectorAll("[data-brain-cat]").forEach((btn) => {
       btn.onclick = () => {
         activeCategory = btn.dataset.brainCat || "all";
@@ -547,7 +500,7 @@ window.SecondBrainManager = (function () {
               const el = document.getElementById(id);
               if (el) el.value = "";
             });
-            setFeedback("Đã lưu thông tin nguyên văn vào Cloudflare KV!", "success");
+            setFeedback("✅ Đã lưu ghi nhớ!", "success");
             await fetchBrainList();
             renderList("");
           } else {
@@ -557,7 +510,7 @@ window.SecondBrainManager = (function () {
           setFeedback("Lỗi kết nối khi lưu vào Bộ não thứ 2.", "error");
         } finally {
           manualBtn.disabled = false;
-          manualBtn.textContent = "+ Lưu nguyên văn";
+          manualBtn.textContent = "💾 Lưu";
         }
       };
     }

@@ -72,7 +72,7 @@ export async function handleChatHistoryRoutes(pathname, request, env, url) {
   if (pathname === "/api/chat/share") {
     if (request.method === "OPTIONS") return corsPreflight();
     if (request.method !== "POST") return jsonRes({ error: "Method Not Allowed" }, 405);
-    if (!env.AUTH_SESSIONS) return jsonRes({ error: "KV storage chưa sẵn sàng." }, 500);
+    if (!env.AUTH_SESSIONS) return jsonRes({ error: "Dịch vụ lưu trữ tạm thời chưa sẵn sàng." }, 500);
 
     try {
       const body = await request.json();

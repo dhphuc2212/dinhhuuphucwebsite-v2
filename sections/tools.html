@@ -5,7 +5,7 @@
         <div class="section-eyebrow">05 / BỘ CÔNG CỤ VĂN PHÒNG & TIỆN ÍCH</div>
         <h2 class="section-title" style="margin-top:4px;">Workspace Tools — Xử lý trực tiếp trên trình duyệt</h2>
         <p class="work-desc" style="margin-top:4px;margin-bottom:0;">
-          Zero-upload: file PDF, ảnh, bảng tính và dữ liệu của bạn được xử lý cục bộ ngay trên trình duyệt.
+          An toàn tuyệt đối: file PDF, ảnh, bảng tính và dữ liệu của bạn được xử lý trực tiếp trên trình duyệt, không tải lên máy chủ.
         </p>
       </div>
 
@@ -37,7 +37,7 @@
         <div class="pdf-dropzone-head">
           <div class="pdf-dropzone-title">
             <strong>📂 Chọn hoặc kéo-thả file PDF vào đây</strong>
-            <span class="tool-badge">🔒 100% Cục bộ • Không tải lên server</span>
+            <span class="tool-badge">🔒 Riêng tư • Xử lý trực tiếp trên máy</span>
           </div>
           <div class="pdf-dropzone-actions">
             <label class="pdf-file-picker-label" for="pdfFilesInput">
@@ -276,13 +276,13 @@
           </div>
           <h4>Trình lấy mã 2FA (TOTP) & Đồng bộ mã hóa trên Google Drive</h4>
           <p class="tool-desc">
-            Tạo mã OTP 6 số theo chu kỳ chuẩn <strong>30 giây</strong> (tương thích Google Authenticator). Khi đăng nhập Google, bạn có thể lưu danh sách Secret Key (đã mã hóa AES-GCM bằng Master PIN) vào thư mục ẩn <code>appDataFolder</code> trên chính Google Drive của tài khoản đó.
+            Tạo mã OTP 6 số theo chu kỳ chuẩn <strong>30 giây</strong> (tương thích Google Authenticator). Khi đăng nhập Google, bạn có thể mã hóa bằng Master PIN và lưu trữ an toàn vào thư mục riêng tư trên chính Google Drive của tài khoản đó.
           </p>
 
           <div class="dhp-brain-add-box" style="gap:10px;">
             <div class="tool-row-3">
-              <input type="text" id="totpIssuerInput" class="tool-field" placeholder="Tên dịch vụ (VD: GitHub, Cloudflare...)" />
-              <input type="text" id="totpSecretField" class="tool-field" placeholder="Secret Key (Base32) hoặc link otpauth://..." autocomplete="off" />
+              <input type="text" id="totpIssuerInput" class="tool-field" placeholder="Tên dịch vụ (VD: Google, Facebook, Ngân hàng...)" />
+              <input type="text" id="totpSecretField" class="tool-field" placeholder="Khóa bảo mật (Secret Key) hoặc link otpauth://..." autocomplete="off" />
               <input type="password" id="totpMasterPinInput" class="tool-field" placeholder="Master PIN mã hóa Drive (tùy chọn)" autocomplete="new-password" />
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
@@ -366,7 +366,7 @@
       <div class="tool-cards-grid">
         <div class="tool-card tool-card-wide" data-tool-keywords="google drive shared drive copy folder sao chep colab chuyen file">
           <div class="tool-card-head">
-            <span class="tool-badge">GOOGLE DRIVE API V3 • SERVER-TO-SERVER</span>
+            <span class="tool-badge">GOOGLE DRIVE • SAO CHÉP TRỰC TIẾP</span>
             <span id="driveCopyAuthBadge" class="ai-sync-tag">🔒 Chưa cấp quyền Google Drive</span>
           </div>
           <h4>Sao chép thư mục từ Shared Drive sang Google Drive của bạn</h4>

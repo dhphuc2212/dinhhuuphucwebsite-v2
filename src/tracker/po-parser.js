@@ -159,11 +159,11 @@ export async function parsePurchaseOrderWithAI({ text = "", media = null, todayI
         }
         lastError = `${model} không bóc tách được mốc hạn hợp lệ`;
       } catch (err) {
-        lastError = err?.message || "Lỗi kết nối Gemini";
+        lastError = err?.message || "Lỗi kết nối AI";
       }
     }
     if (media?.base64) {
-      return { ok: false, error: `AI chưa đọc được file PO này (${lastError || "thử lại sau"}).` };
+      return { ok: false, error: "AI chưa đọc được file PO này. Bạn hãy thử chụp rõ hơn, dán nội dung chữ hoặc thử lại sau nhé." };
     }
   }
 

@@ -128,7 +128,7 @@ window.DhpTrackerUI = (function () {
       if (actionsWrap) actionsWrap.classList.add("hidden");
       container.innerHTML = `
         <div class="calendar-empty-state">
-          Chưa đăng nhập tài khoản Google. Hãy bấm <strong>"Đăng nhập Google"</strong> để lưu & đồng bộ Subscription, hạn giao hàng PO trên Cloudflare KV và Google Calendar.
+          Chưa đăng nhập tài khoản Google. Hãy bấm <strong>"Đăng nhập Google"</strong> để lưu và đồng bộ Subscription, hạn giao hàng PO cùng Google Calendar.
         </div>`;
       return;
     }
@@ -371,7 +371,7 @@ window.DhpTrackerUI = (function () {
 
           <div class="tracker-modal-footer">
             <button type="button" id="trkModalCancel" class="btn btn-outline btn-sm">Hủy</button>
-            <button type="submit" id="trkModalSubmit" class="btn btn-primary btn-sm">${isEdit ? "💾 Lưu thay đổi" : "+ Tạo & Lưu KV"}</button>
+            <button type="submit" id="trkModalSubmit" class="btn btn-primary btn-sm">${isEdit ? "💾 Lưu thay đổi" : "💾 Lưu"}</button>
           </div>
         </form>
       </div>
@@ -422,7 +422,7 @@ window.DhpTrackerUI = (function () {
         close();
       } else if (submitBtn) {
         submitBtn.disabled = false;
-        submitBtn.textContent = isEdit ? "💾 Lưu thay đổi" : "+ Tạo & Lưu KV";
+        submitBtn.textContent = isEdit ? "💾 Lưu thay đổi" : "💾 Lưu";
       }
     });
   }
@@ -694,7 +694,7 @@ window.DhpTrackerUI = (function () {
 
       analyzeBtn.disabled = true;
       analyzeBtn.textContent = "AI đang đọc PO...";
-      showPoStatus("Gemini AI đang phân tích thời hạn giao hàng của PO...", "info");
+      showPoStatus("AI đang phân tích thời hạn giao hàng của PO...", "info");
 
       try {
         const res = await window.DhpTrackerApi.parsePo({
@@ -707,7 +707,7 @@ window.DhpTrackerUI = (function () {
 
         if (res?.ok && Array.isArray(res.items) && res.items.length > 0) {
           extractedDrafts = res.items;
-          showPoStatus(`✅ Đã trích xuất ${res.items.length} mốc hạn PO (${res.provider || "Gemini AI"}) — kiểm tra và bấm Lưu bên dưới.`, "success");
+          showPoStatus(`✅ Đã trích xuất ${res.items.length} mốc hạn PO — kiểm tra và bấm Lưu bên dưới.`, "success");
           renderDraftCards(res.summary || "");
         } else {
           showPoStatus(res?.error || "AI chưa tìm thấy ngày hạn giao hàng rõ ràng trong PO.", "error");

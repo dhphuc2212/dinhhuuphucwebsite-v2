@@ -119,7 +119,7 @@ export async function handleAuthRoutes(pathname, request, env, url) {
     }
 
     if (!env.GOOGLE_CLIENT_SECRET) {
-      return new Response("Thiếu biến bí mật GOOGLE_CLIENT_SECRET trên Cloudflare Worker.", { status: 500 });
+      return new Response("Hệ thống đăng nhập đang được bảo trì, vui lòng thử lại sau.", { status: 500 });
     }
 
     const tokenRes = await fetch("https://oauth2.googleapis.com/token", {

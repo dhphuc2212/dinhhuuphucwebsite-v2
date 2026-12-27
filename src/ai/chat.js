@@ -93,7 +93,7 @@ export async function handleChatRoutes(pathname, request, env) {
     if (!message) return jsonRes({ error: "Vui lòng nhập nội dung." }, 400);
     if (!env.AI) {
       return jsonRes({
-        reply: "Chưa bật binding AI trong wrangler.jsonc. Bạn kiểm tra lại cấu hình nhé!",
+        reply: "Trợ lý AI hiện đang tạm bảo trì. Bạn vui lòng thử lại sau nhé!",
         schedule: null,
         schedules: []
       });
@@ -118,7 +118,6 @@ export async function handleChatRoutes(pathname, request, env) {
     }
     conversationMsgs.push({ role: "user", content: message });
 
-    let lastError = "";
     for (const modelName of MODELS) {
       try {
         const result = await env.AI.run(modelName, {
@@ -161,13 +160,13 @@ export async function handleChatRoutes(pathname, request, env) {
           usedMemoriesCount: relevantMemories.length,
           model: modelName
         });
-      } catch (e) {
-        lastError = e?.message || "Lỗi Workers AI";
+      } catch {
+        // Try next fallback model
       }
     }
 
     return jsonRes({
-      reply: `Hệ thống AI đang bận (${lastError}). Bạn thử lại nhé!`,
+      reply: "Hệ thống AI hiện đang bận. Bạn vui lòng thử lại sau ít phút nhé!",
       schedule: null,
       schedules: []
     });

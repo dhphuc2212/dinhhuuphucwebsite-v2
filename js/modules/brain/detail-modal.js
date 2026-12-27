@@ -65,7 +65,6 @@ window.SecondBrainDetailModal = (function () {
       bodyEl.innerHTML = `
         <div class="sb-detail-meta-row">
           <span class="sb-cat-badge">${esc(getCategoryBadge(fullItem.category))}</span>
-          ${fullItem.aiProvider ? `<span class="dhp-brain-tag">AI: ${esc(fullItem.aiProvider)}</span>` : ""}
           ${dateStr ? `<span class="sb-detail-date">${esc(dateStr)}</span>` : ""}
         </div>
         <h3 class="sb-detail-title">${esc(fullItem.title || "Ghi nhớ")}</h3>
@@ -158,7 +157,7 @@ window.SecondBrainDetailModal = (function () {
           const updRes = await window.SecondBrainApi.updateItem(fullItem.id, payload);
           if (updRes?.ok && updRes.item) {
             fullItem = updRes.item;
-            notify?.("✅ Đã cập nhật ghi nhớ trong Cloudflare KV!", "success");
+            notify?.("✅ Đã lưu thay đổi!", "success");
             onUpdated?.();
             renderReadView();
           } else {

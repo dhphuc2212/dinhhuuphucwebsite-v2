@@ -140,7 +140,7 @@ window.DhpTrackerManager = (function () {
       } else {
         if (kvChanged) render();
         if (!silent) {
-          notify("✅ Đã đồng bộ xong với Cloudflare KV & Google Calendar.");
+          notify("✅ Đã đồng bộ xong dữ liệu & Google Calendar.");
         }
       }
     } catch {
@@ -160,14 +160,14 @@ window.DhpTrackerManager = (function () {
 
     try {
       if (!existingItem) {
-        // 1) Create in Cloudflare KV first to obtain stable trk_* ID
+        // 1) Create record first to obtain stable trk_* ID
         const createdRes = await Api.create({
           ...payload,
           status: "active",
           calendarSyncStatus: payload.syncCalendar ? "pending" : "disabled"
         });
         if (!createdRes?.ok || !createdRes.item) {
-          notify(createdRes?.error || "Không thể lưu mục mới lên Cloudflare KV.");
+          notify(createdRes?.error || "Không thể lưu mục mới.");
           return false;
         }
 
@@ -188,8 +188,8 @@ window.DhpTrackerManager = (function () {
         refreshMainCalendarSilently();
         notify(
           item.calendarSyncStatus === "synced"
-            ? `✅ Đã lưu "${item.name}" vào KV & đồng bộ Google Calendar!`
-            : `✅ Đã lưu "${item.name}" vào Cloudflare KV!`
+            ? `✅ Đã lưu "${item.name}" & đồng bộ Google Calendar!`
+            : `✅ Đã lưu "${item.name}"!`
         );
         return true;
       }
@@ -216,7 +216,7 @@ window.DhpTrackerManager = (function () {
 
       const updRes = await Api.update(existingItem.id, nextPatch);
       if (!updRes?.ok || !updRes.item) {
-        notify(updRes?.error || "Không thể cập nhật mục trên Cloudflare KV.");
+        notify(updRes?.error || "Không thể cập nhật mục này.");
         return false;
       }
 
@@ -244,7 +244,7 @@ window.DhpTrackerManager = (function () {
         }))
       );
       if (!batchRes?.ok || !Array.isArray(batchRes.items)) {
-        notify(batchRes?.error || "Không thể lưu các mốc PO vào Cloudflare KV.");
+        notify(batchRes?.error || "Không thể lưu các mốc PO.");
         return false;
       }
 
@@ -274,7 +274,7 @@ window.DhpTrackerManager = (function () {
       syncTabButtons();
       render();
       refreshMainCalendarSilently();
-      notify(`✅ Đã lưu ${batchRes.items.length} mốc PO vào KV & đặt nhắc trước 3 ngày (${syncedCount} sự kiện Calendar)!`);
+      notify(`✅ Đã lưu ${batchRes.items.length} mốc PO & đặt nhắc trước 3 ngày (${syncedCount} sự kiện Calendar)!`);
       return true;
     } catch {
       notify("Lỗi khi lưu các mốc PO.");

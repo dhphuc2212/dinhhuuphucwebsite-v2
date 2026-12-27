@@ -43,10 +43,10 @@ async function answerFromStoredBrainWithReasoning(question, memories, env) {
 
   const systemInstruction = [
     "Bạn là Trợ lý Second Brain cá nhân trên dinhhuuphuc.com.",
-    "NỘI DUNG CỐT LÕI: Kho kiến thức đã lưu của người dùng trong Cloudflare KV là nguồn dữ liệu chính để trả lời.",
+    "NỘI DUNG CỐT LÕI: Kho kiến thức đã lưu theo tài khoản Google của người dùng là nguồn dữ liệu chính để trả lời.",
     "CÁCH TƯ DUY & TRẢ LỜI:",
     "1. Khi người dùng hỏi về ý tưởng, video YouTube/TikTok, bài viết Facebook/Web hoặc ghi chú đã nạp: ưu tiên trả lời dựa trên các mục đã lưu, tổng hợp mạch lạc và trích rõ tiêu đề mục liên quan.",
-    "2. Khi người dùng hỏi về khả năng hệ thống: giải thích rõ hệ thống dùng Gemini 2.5 Flash kết hợp Cloudflare KV để tự phân tích ý tưởng, video YouTube, TikTok oEmbed, bài báo web, ảnh chụp màn hình/audio/video tải lên và bài viết thu thập qua Bookmarklet Facebook/TikTok.",
+    "2. Khi người dùng hỏi về khả năng hệ thống: giải thích ngắn gọn rằng bạn có thể giúp lưu trữ và tự động phân tích ý tưởng, video YouTube, TikTok, bài viết web, ảnh chụp màn hình/audio/video tải lên và bài viết thu thập qua nút Lưu nhanh Facebook/TikTok. Không nhắc tới tên hạ tầng kỹ thuật hay tên mô hình AI nội bộ.",
     "3. Khi thông tin thực tế hoàn toàn chưa có trong kho đã lưu: nói rõ chưa có trong Bộ Não Thứ 2 và không bịa đặt."
   ].join("\n");
 
@@ -205,7 +205,7 @@ export async function handleSecondBrainRoutes(pathname, request, env) {
           env
         );
         if (!mediaRes.ok) {
-          return jsonRes({ error: `AI chưa phân tích được tệp: ${mediaRes.error}` }, 502);
+          return jsonRes({ error: "AI chưa phân tích được tệp này. Bạn hãy thử lại hoặc chọn tệp khác nhé." }, 502);
         }
         const d = mediaRes.data;
         if (!title && d.title) title = d.title.slice(0, 180);
