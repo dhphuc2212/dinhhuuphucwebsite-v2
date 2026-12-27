@@ -137,7 +137,7 @@ window.SecondBrainManager = (function () {
       const gOk = Boolean(data?.gemini?.ok);
       const kOk = Boolean(data?.kv?.ok);
       const gLabel = gOk
-        ? `✅ Gemini (${data.gemini.latencyMs}ms)`
+        ? `✅ ${data.gemini.model || "Gemini"} (${data.gemini.latencyMs}ms)`
         : `❌ Gemini (${data?.gemini?.error || "Lỗi"})`;
       const kLabel = kOk
         ? `✅ KV (${data.kv.latencyMs}ms)`
@@ -327,8 +327,8 @@ window.SecondBrainManager = (function () {
     }
     setFeedback(
       pendingMedia
-        ? "Gemini 2.5 Flash đang đọc/nghe tệp đính kèm và phân tích vào bộ nhớ..."
-        : "Gemini 2.5 Flash đang phân tích nội dung và lưu vào Cloudflare KV...",
+        ? "Gemini AI đang đọc/nghe tệp đính kèm và phân tích vào bộ nhớ..."
+        : "Gemini AI đang phân tích nội dung và lưu vào Cloudflare KV...",
       "info"
     );
 

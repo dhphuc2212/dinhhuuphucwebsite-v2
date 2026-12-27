@@ -3,6 +3,7 @@ import { resolveUserEmail } from "../shared/session.js";
 import { detectSourceCategory } from "./extractors.js";
 import {
   GEMINI_MODEL,
+  GEMINI_MODELS,
   analyzeMediaWithGemini,
   analyzeTextIdeaWithAI,
   analyzeUrlWithAI,
@@ -57,29 +58,31 @@ async function answerFromStoredBrainWithReasoning(question, memories, env) {
   ].join("\n");
 
   if (env?.GEMINI_API_KEY) {
-    try {
-      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(
-        env.GEMINI_API_KEY
-      )}`;
-      const res = await fetch(endpoint, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: systemInstruction }] },
-          contents: [{ role: "user", parts: [{ text: userPrompt }] }],
-          generationConfig: { temperature: 0.35, maxOutputTokens: 1600 }
-        })
-      });
-      if (res.ok) {
-        const data = await res.json();
-        const text =
-          data?.candidates?.[0]?.content?.parts
-            ?.map((p) => p.text || "")
-            .join("\n")
-            .trim() || "";
-        if (text) return { reply: text, provider: GEMINI_MODEL };
-      }
-    } catch {}
+    for (const model of GEMINI_MODELS) {
+      try {
+        const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
+          env.GEMINI_API_KEY
+        )}`;
+        const res = await fetch(endpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: systemInstruction }] },
+            contents: [{ role: "user", parts: [{ text: userPrompt }] }],
+            generationConfig: { temperature: 0.35, maxOutputTokens: 1600 }
+          })
+        });
+        if (res.ok) {
+          const data = await res.json();
+          const text =
+            data?.candidates?.[0]?.content?.parts
+              ?.map((p) => p.text || "")
+              .join("\n")
+              .trim() || "";
+          if (text) return { reply: text, provider: model };
+        }
+      } catch {}
+    }
   }
 
   if (env?.AI) {

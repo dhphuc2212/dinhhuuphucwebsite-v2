@@ -1,6 +1,11 @@
 import { detectSourceCategory, extractYouTubeId, fetchBasicMetadata } from "./extractors.js";
 
-export const GEMINI_MODEL = "gemini-2.5-flash";
+export const GEMINI_MODEL = "gemini-3.5-flash-lite";
+export const GEMINI_MODELS = [
+  "gemini-3.5-flash-lite",
+  "gemini-2.5-flash-lite",
+  "gemini-3-flash-preview"
+];
 const WORKERS_AI_FALLBACK_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
 const VALID_CATEGORIES = ["idea", "youtube", "facebook", "tiktok", "article", "media", "note"];
 
@@ -41,45 +46,53 @@ function parseJsonStructuredOutput(rawOut = "", fallbackCategory = "idea") {
 export async function callGeminiJson(parts, apiKey, fallbackCategory = "idea") {
   if (!apiKey) return { ok: false, error: "Chưa cấu hình GEMINI_API_KEY" };
 
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(
-    apiKey
-  )}`;
+  let lastError = "Lỗi kết nối Gemini API";
+  for (const model of GEMINI_MODELS) {
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
+      apiKey
+    )}`;
+    try {
+      const res = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [{ role: "user", parts }],
+          generationConfig: {
+            temperature: 0.25,
+            maxOutputTokens: 2400
+          }
+        })
+      });
 
-  try {
-    const res = await fetch(endpoint, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        contents: [{ role: "user", parts }],
-        generationConfig: {
-          temperature: 0.25,
-          maxOutputTokens: 2400
-        }
-      })
-    });
+      if (!res.ok) {
+        let errMsg = `HTTP ${res.status}`;
+        try {
+          const errJson = await res.json();
+          if (errJson?.error?.message) errMsg = `HTTP ${res.status}: ${errJson.error.message}`;
+        } catch {}
+        lastError = `${model} (${errMsg})`;
+        if (res.status === 404 || res.status === 429 || res.status >= 500) continue;
+        return { ok: false, error: lastError };
+      }
 
-    if (!res.ok) {
-      let errMsg = `HTTP ${res.status}`;
-      try {
-        const errJson = await res.json();
-        if (errJson?.error?.message) errMsg = `HTTP ${res.status}: ${errJson.error.message}`;
-      } catch {}
-      return { ok: false, error: errMsg };
+      const data = await res.json();
+      const rawOut =
+        data?.candidates?.[0]?.content?.parts
+          ?.map((p) => p.text || "")
+          .join("\n")
+          .trim() || "";
+
+      const parsed = parseJsonStructuredOutput(rawOut, fallbackCategory);
+      if (!parsed) {
+        lastError = `${model} trả về nội dung rỗng`;
+        continue;
+      }
+      return { ok: true, data: parsed, provider: model };
+    } catch (err) {
+      lastError = err?.message || "Lỗi kết nối Gemini API";
     }
-
-    const data = await res.json();
-    const rawOut =
-      data?.candidates?.[0]?.content?.parts
-        ?.map((p) => p.text || "")
-        .join("\n")
-        .trim() || "";
-
-    const parsed = parseJsonStructuredOutput(rawOut, fallbackCategory);
-    if (!parsed) return { ok: false, error: "Gemini trả về nội dung rỗng" };
-    return { ok: true, data: parsed, provider: GEMINI_MODEL };
-  } catch (err) {
-    return { ok: false, error: err?.message || "Lỗi kết nối Gemini API" };
   }
+  return { ok: false, error: lastError };
 }
 
 async function callWorkersAiJson(promptText, env, fallbackCategory = "idea") {
@@ -261,39 +274,46 @@ export async function checkSystemHealth(env = {}) {
         return { configured: false, ok: false, model: GEMINI_MODEL, latencyMs: 0, error: "Thiếu GEMINI_API_KEY" };
       }
       const t0 = Date.now();
-      try {
-        const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(
-          env.GEMINI_API_KEY
-        )}`;
-        const res = await fetch(endpoint, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            contents: [{ role: "user", parts: [{ text: "Trả lời đúng 1 chữ: OK" }] }],
-            generationConfig: { temperature: 0, maxOutputTokens: 16 }
-          })
-        });
-        const latencyMs = Date.now() - t0;
-        if (!res.ok) {
-          let msg = `HTTP ${res.status}`;
-          try {
-            const j = await res.json();
-            if (j?.error?.message) msg = `HTTP ${res.status}: ${j.error.message}`;
-          } catch {}
-          return { configured: true, ok: false, model: GEMINI_MODEL, latencyMs, error: msg };
+      let lastErr = "Lỗi kết nối Gemini";
+      let triedModel = GEMINI_MODEL;
+      for (const model of GEMINI_MODELS) {
+        triedModel = model;
+        try {
+          const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
+            env.GEMINI_API_KEY
+          )}`;
+          const res = await fetch(endpoint, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              contents: [{ role: "user", parts: [{ text: "Trả lời đúng 1 chữ: OK" }] }],
+              generationConfig: { temperature: 0, maxOutputTokens: 16 }
+            })
+          });
+          if (!res.ok) {
+            let msg = `HTTP ${res.status}`;
+            try {
+              const j = await res.json();
+              if (j?.error?.message) msg = `HTTP ${res.status}: ${j.error.message}`;
+            } catch {}
+            lastErr = msg;
+            if (res.status === 404) continue;
+            return { configured: true, ok: false, model, latencyMs: Date.now() - t0, error: msg };
+          }
+          const data = await res.json();
+          const sample = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || "OK";
+          return { configured: true, ok: true, model, latencyMs: Date.now() - t0, sample };
+        } catch (err) {
+          lastErr = err?.message || "Lỗi kết nối Gemini";
         }
-        const data = await res.json();
-        const sample = data?.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || "OK";
-        return { configured: true, ok: true, model: GEMINI_MODEL, latencyMs, sample };
-      } catch (err) {
-        return {
-          configured: true,
-          ok: false,
-          model: GEMINI_MODEL,
-          latencyMs: Date.now() - t0,
-          error: err?.message || "Lỗi kết nối Gemini"
-        };
       }
+      return {
+        configured: true,
+        ok: false,
+        model: triedModel,
+        latencyMs: Date.now() - t0,
+        error: lastErr
+      };
     })(),
 
     (async () => {
