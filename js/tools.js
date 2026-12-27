@@ -4,8 +4,6 @@ window.DhpToolsManager = (function () {
   const LOCAL_TOTP_KEY = "dhp_totp_accounts_local_v1";
   const DRIVE_VAULT_FILENAME = "dhp_2fa_vault.json";
 
-  let pdfFiles = [];
-  let thumbPagesMeta = []; // { pageIndex, canvas, dataUrl, checked }
   let totpAccounts = [];
   let totpTickTimer = null;
   let currentCat = "pdf";
@@ -24,11 +22,6 @@ window.DhpToolsManager = (function () {
     if (typeof window.showToast === "function") {
       window.showToast(msg);
     }
-  }
-
-  function setPdfStatus(msg) {
-    const el = document.getElementById("pdfGlobalStatus");
-    if (el) el.textContent = msg || "";
   }
 
   function downloadBlob(blob, filename) {
@@ -181,339 +174,22 @@ window.DhpToolsManager = (function () {
     const cards = document.querySelectorAll(".tool-card");
     if (!q) {
       cards.forEach((c) => c.classList.remove("hidden"));
+      window.DhpPdfSuite?.applyExternalFilter?.("");
       switchCategory(currentCat);
       return;
     }
-    document.querySelectorAll(".tool-cat-panel").forEach((p) => p.classList.remove("hidden"));
+    const pdfMatched = Boolean(window.DhpPdfSuite?.applyExternalFilter?.(q));
+    document.querySelectorAll(".tool-cat-panel").forEach((p) => {
+      if (p.id === "toolGroupPdf") {
+        p.classList.toggle("hidden", !pdfMatched);
+      } else {
+        p.classList.remove("hidden");
+      }
+    });
     cards.forEach((card) => {
       const hay = `${card.textContent || ""} ${card.dataset.toolKeywords || ""}`.toLowerCase();
       card.classList.toggle("hidden", !hay.includes(q));
     });
-  }
-
-  /* =========================================================
-     1. PDF TOOLS
-     ========================================================= */
-  function renderPdfFileChips() {
-    const wrap = document.getElementById("pdfFileChips");
-    if (!wrap) return;
-    if (!pdfFiles.length) {
-      wrap.innerHTML = `<span class="ai-hint" style="margin:0;">Chưa chọn file PDF nào. Bạn có thể bấm ↑/↓ trên từng file để đổi thứ tự gộp.</span>`;
-      return;
-    }
-    wrap.innerHTML = pdfFiles
-      .map(
-        (f, idx) => `
-        <span class="pdf-file-chip">
-          <span>${idx + 1}. ${esc(f.name)} (${(f.size / 1024).toFixed(0)} KB)</span>
-          ${idx > 0 ? `<button type="button" data-pdf-move="${idx},-1" title="Chuyển lên">↑</button>` : ""}
-          ${idx < pdfFiles.length - 1 ? `<button type="button" data-pdf-move="${idx},1" title="Chuyển xuống">↓</button>` : ""}
-          <button type="button" data-pdf-remove="${idx}" title="Xóa file này">✕</button>
-        </span>
-      `
-      )
-      .join("");
-  }
-
-  function parsePageRanges(rangeStr, totalPages) {
-    const raw = String(rangeStr || "").trim().toLowerCase();
-    if (!raw) return [];
-    const set = new Set();
-    const tokens = raw.split(",").map((s) => s.trim()).filter(Boolean);
-    for (const tok of tokens) {
-      if (tok.includes("-")) {
-        const [aRaw, bRaw] = tok.split("-").map((x) => x.trim());
-        const start = Math.max(1, parseInt(aRaw || "1", 10) || 1);
-        const end =
-          !bRaw || bRaw === "end" || bRaw === "cuoi"
-            ? totalPages
-            : Math.min(totalPages, parseInt(bRaw, 10) || totalPages);
-        for (let p = start; p <= end; p++) {
-          if (p >= 1 && p <= totalPages) set.add(p - 1);
-        }
-      } else {
-        const p = parseInt(tok, 10);
-        if (p >= 1 && p <= totalPages) set.add(p - 1);
-      }
-    }
-    return Array.from(set).sort((a, b) => a - b);
-  }
-
-  async function pdfMergeAll() {
-    if (!pdfFiles.length) return notify("Hãy chọn ít nhất 1 file PDF.");
-    try {
-      setPdfStatus("Đang gộp các file PDF...");
-      const { PDFDocument } = await ensurePdfLib();
-      const merged = await PDFDocument.create();
-      for (const f of pdfFiles) {
-        const src = await PDFDocument.load(await f.arrayBuffer(), { ignoreEncryption: true });
-        const copied = await merged.copyPages(src, src.getPageIndices());
-        copied.forEach((pg) => merged.addPage(pg));
-      }
-      downloadBytes(await merged.save(), "gop-tai-lieu.pdf");
-      setPdfStatus(`Đã gộp ${pdfFiles.length} file PDF thành công.`);
-      notify("Đã tải file PDF đã gộp!");
-    } catch (err) {
-      setPdfStatus("Lỗi gộp PDF: " + (err?.message || ""));
-    }
-  }
-
-  async function pdfExtractByRange() {
-    if (!pdfFiles.length) return notify("Hãy chọn 1 file PDF ở khung phía trên.");
-    const rangeExpr = document.getElementById("pdfRangeInput")?.value || "2-end";
-    try {
-      setPdfStatus("Đang trích xuất các trang theo dải đã nhập...");
-      const { PDFDocument } = await ensurePdfLib();
-      const src = await PDFDocument.load(await pdfFiles[0].arrayBuffer(), { ignoreEncryption: true });
-      const indices = parsePageRanges(rangeExpr, src.getPageCount());
-      if (!indices.length) {
-        return setPdfStatus(`Không tìm thấy trang hợp lệ (tổng ${src.getPageCount()} trang).`);
-      }
-      const out = await PDFDocument.create();
-      const pages = await out.copyPages(src, indices);
-      pages.forEach((pg) => out.addPage(pg));
-      downloadBytes(await out.save(), `tach-trang-${pdfFiles[0].name}`);
-      setPdfStatus(`Đã xuất ${indices.length}/${src.getPageCount()} trang.`);
-      notify("Đã tải file PDF sau khi tách/lọc trang!");
-    } catch (err) {
-      setPdfStatus("Lỗi tách trang PDF: " + (err?.message || ""));
-    }
-  }
-
-  async function pdfRotateAll() {
-    if (!pdfFiles.length) return notify("Hãy chọn 1 file PDF trước.");
-    const angle = Number(document.getElementById("pdfRotateSelect")?.value || "90");
-    try {
-      setPdfStatus(`Đang xoay toàn bộ trang ${angle}°...`);
-      const { PDFDocument, degrees } = await ensurePdfLib();
-      const doc = await PDFDocument.load(await pdfFiles[0].arrayBuffer(), { ignoreEncryption: true });
-      doc.getPages().forEach((pg) => {
-        const cur = pg.getRotation().angle || 0;
-        pg.setRotation(degrees((cur + angle) % 360));
-      });
-      downloadBytes(await doc.save(), `xoay-${angle}-${pdfFiles[0].name}`);
-      setPdfStatus(`Đã xoay ${doc.getPageCount()} trang (${angle}°).`);
-      notify("Đã tải file PDF đã xoay!");
-    } catch (err) {
-      setPdfStatus("Lỗi xoay PDF: " + (err?.message || ""));
-    }
-  }
-
-  async function pdfCropMargins() {
-    if (!pdfFiles.length) return notify("Hãy chọn 1 file PDF trước.");
-    const tb = Math.max(0, Number(document.getElementById("pdfCropTopBottom")?.value || 0));
-    const lr = Math.max(0, Number(document.getElementById("pdfCropLeftRight")?.value || 0));
-    try {
-      setPdfStatus("Đang cắt lề trang PDF...");
-      const { PDFDocument } = await ensurePdfLib();
-      const doc = await PDFDocument.load(await pdfFiles[0].arrayBuffer(), { ignoreEncryption: true });
-      doc.getPages().forEach((pg) => {
-        const box = pg.getCropBox();
-        const nx = Math.min(box.width / 3, lr);
-        const ny = Math.min(box.height / 3, tb);
-        pg.setCropBox(box.x + nx, box.y + ny, Math.max(50, box.width - nx * 2), Math.max(50, box.height - ny * 2));
-      });
-      downloadBytes(await doc.save(), `cat-le-${pdfFiles[0].name}`);
-      setPdfStatus(`Đã cắt lề ${tb}pt (trên/dưới) & ${lr}pt (trái/phải).`);
-      notify("Đã tải file PDF cắt lề!");
-    } catch (err) {
-      setPdfStatus("Lỗi cắt lề PDF: " + (err?.message || ""));
-    }
-  }
-
-  function encodeWinAnsiSafe(text = "") {
-    // Chuyển tiếng Việt và ký tự ngoài WinAnsi về ASCII an toàn cho StandardFonts.HelveticaBold
-    return String(text || "")
-      .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .replace(/đ/g, "d")
-      .replace(/Đ/g, "D")
-      .replace(/[—–]/g, "-")
-      .replace(/[“”]/g, '"')
-      .replace(/[‘’]/g, "'")
-      .replace(/[^\x20-\x7E]/g, " ")
-      .replace(/\s+/g, " ")
-      .trim();
-  }
-
-  async function pdfStampWatermarkAndNumbers() {
-    if (!pdfFiles.length) return notify("Hãy chọn 1 file PDF trước.");
-    const wmText = (document.getElementById("pdfWatermarkInput")?.value || "").trim();
-    const addNums = Boolean(document.getElementById("pdfPageNumberCheck")?.checked);
-    if (!wmText && !addNums) return notify("Hãy nhập chữ watermark hoặc bật đánh số trang.");
-
-    try {
-      setPdfStatus("Đang chèn nhãn & đánh số trang...");
-      const { PDFDocument, StandardFonts, rgb, degrees } = await ensurePdfLib();
-      const doc = await PDFDocument.load(await pdfFiles[0].arrayBuffer(), { ignoreEncryption: true });
-      const font = await doc.embedFont(StandardFonts.HelveticaBold);
-      const pages = doc.getPages();
-      const total = pages.length;
-      const safeWm = wmText ? encodeWinAnsiSafe(wmText) : "";
-
-      pages.forEach((pg, idx) => {
-        const { width, height } = pg.getSize();
-        if (safeWm) {
-          const wmSize = 36;
-          const wmWidth = font.widthOfTextAtSize(safeWm, wmSize);
-          pg.drawText(safeWm, {
-            x: Math.max(24, (width - wmWidth * 0.85) / 2),
-            y: height * 0.44,
-            size: wmSize,
-            font,
-            color: rgb(0.5, 0.55, 0.6),
-            opacity: 0.22,
-            rotate: degrees(30)
-          });
-        }
-        if (addNums) {
-          const label = encodeWinAnsiSafe(`Trang ${idx + 1} / ${total}`);
-          const lblWidth = font.widthOfTextAtSize(label, 10);
-          pg.drawText(label, {
-            x: Math.max(12, (width - lblWidth) / 2),
-            y: 16,
-            size: 10,
-            font,
-            color: rgb(0.25, 0.3, 0.38),
-            opacity: 0.85
-          });
-        }
-      });
-
-      downloadBytes(await doc.save(), `stamped-${pdfFiles[0].name}`);
-      setPdfStatus(`Đã cập nhật ${total} trang.`);
-      notify("Đã tải file PDF có nhãn/số trang!");
-    } catch (err) {
-      setPdfStatus("Lỗi chèn watermark/số trang: " + (err?.message || ""));
-    }
-  }
-
-  async function embedImageFileAsPdfImage(doc, file) {
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    const lower = file.name.toLowerCase();
-    try {
-      if (file.type === "image/png" || lower.endsWith(".png")) {
-        return await doc.embedPng(bytes);
-      }
-      if (file.type === "image/jpeg" || /\.jpe?g$/i.test(lower)) {
-        return await doc.embedJpg(bytes);
-      }
-    } catch {
-      // Fallback giải mã qua Canvas khi file đổi đuôi (VD: ảnh WebP/PNG mang đuôi .jpg)
-    }
-
-    const bmp = await createImageBitmap(file);
-    const cv = document.createElement("canvas");
-    cv.width = bmp.width;
-    cv.height = bmp.height;
-    cv.getContext("2d").drawImage(bmp, 0, 0);
-    bmp.close();
-    const pngBlob = await new Promise((r) => cv.toBlob(r, "image/png"));
-    return await doc.embedPng(new Uint8Array(await pngBlob.arrayBuffer()));
-  }
-
-  async function imagesToPdf() {
-    const inp = document.getElementById("imagesToPdfInput");
-    const files = Array.from(inp?.files || []);
-    if (!files.length) return notify("Hãy chọn ít nhất 1 file ảnh (JPG/PNG).");
-
-    try {
-      setPdfStatus("Đang ghép ảnh thành file PDF...");
-      const { PDFDocument } = await ensurePdfLib();
-      const doc = await PDFDocument.create();
-
-      for (const f of files) {
-        const img = await embedImageFileAsPdfImage(doc, f);
-        const page = doc.addPage([img.width, img.height]);
-        page.drawImage(img, { x: 0, y: 0, width: img.width, height: img.height });
-      }
-
-      downloadBytes(await doc.save(), "anh-gop-pdf.pdf");
-      setPdfStatus(`Đã ghép ${files.length} ảnh thành 1 file PDF.`);
-      notify("Đã tải file PDF từ ảnh!");
-    } catch (err) {
-      setPdfStatus("Lỗi ghép ảnh sang PDF: " + (err?.message || ""));
-    }
-  }
-
-  async function renderPdfThumbnails() {
-    if (!pdfFiles.length) return notify("Hãy chọn 1 file PDF trước.");
-    const grid = document.getElementById("pdfThumbnailsGrid");
-    const exportCheckedBtn = document.getElementById("pdfExportCheckedBtn");
-    if (!grid) return;
-
-    const scale = Number(document.getElementById("pdfRenderScaleSelect")?.value || "1.5");
-    try {
-      setPdfStatus("Đang render các trang PDF...");
-      grid.innerHTML = "";
-      thumbPagesMeta = [];
-
-      const pdfjsLib = await ensurePdfJs();
-      const pdf = await pdfjsLib.getDocument({ data: await pdfFiles[0].arrayBuffer() }).promise;
-      const limit = Math.min(pdf.numPages, 30);
-
-      for (let p = 1; p <= limit; p++) {
-        const page = await pdf.getPage(p);
-        const viewport = page.getViewport({ scale });
-        const canvas = document.createElement("canvas");
-        canvas.width = viewport.width;
-        canvas.height = viewport.height;
-        const ctx = canvas.getContext("2d");
-        ctx.fillStyle = "#ffffff";
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-        await page.render({ canvasContext: ctx, viewport }).promise;
-        const dataUrl = canvas.toDataURL("image/png");
-        const jpgUrl = canvas.toDataURL("image/jpeg", 0.92);
-        thumbPagesMeta.push({ pageIndex: p - 1, dataUrl, jpgUrl, checked: true });
-      }
-
-      grid.innerHTML = thumbPagesMeta
-        .map(
-          (item, idx) => `
-          <div class="pdf-thumb-card" data-thumb-idx="${idx}">
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:4px;">
-              <label class="dhp-toggle-label" style="font-size:0.78rem;">
-                <input type="checkbox" class="pdf-thumb-cb" data-thumb-idx="${idx}" checked />
-                <span>Trang ${item.pageIndex + 1}</span>
-              </label>
-              <span style="display:inline-flex;gap:6px;">
-                <a href="${item.dataUrl}" download="trang-${item.pageIndex + 1}.png" style="font-size:0.74rem;font-weight:700;color:var(--accent);">PNG</a>
-                <a href="${item.jpgUrl}" download="trang-${item.pageIndex + 1}.jpg" style="font-size:0.74rem;font-weight:700;color:var(--text-secondary);">JPG</a>
-              </span>
-            </div>
-            <img src="${item.dataUrl}" alt="Trang ${item.pageIndex + 1}" />
-          </div>
-        `
-        )
-        .join("");
-
-      exportCheckedBtn?.classList.remove("hidden");
-      setPdfStatus(
-        `Đã hiển thị ${limit}/${pdf.numPages} trang${pdf.numPages > limit ? " (giới hạn 30 trang/lần xem)" : ""}.`
-      );
-    } catch (err) {
-      setPdfStatus("Lỗi render thumbnail PDF: " + (err?.message || ""));
-    }
-  }
-
-  async function exportCheckedThumbPages() {
-    if (!pdfFiles.length || !thumbPagesMeta.length) return;
-    const chosenIndices = thumbPagesMeta.filter((m) => m.checked).map((m) => m.pageIndex);
-    if (!chosenIndices.length) return notify("Hãy tích chọn ít nhất 1 trang để xuất.");
-
-    try {
-      setPdfStatus("Đang xuất file PDF từ các trang đã tích...");
-      const { PDFDocument } = await ensurePdfLib();
-      const src = await PDFDocument.load(await pdfFiles[0].arrayBuffer(), { ignoreEncryption: true });
-      const out = await PDFDocument.create();
-      const pages = await out.copyPages(src, chosenIndices);
-      pages.forEach((pg) => out.addPage(pg));
-      downloadBytes(await out.save(), `chon-trang-${pdfFiles[0].name}`);
-      setPdfStatus(`Đã xuất ${chosenIndices.length} trang đang tích.`);
-      notify("Đã tải file PDF các trang đã chọn!");
-    } catch (err) {
-      setPdfStatus("Lỗi xuất trang đã chọn: " + (err?.message || ""));
-    }
   }
 
   /* =========================================================
@@ -1913,80 +1589,6 @@ window.DhpToolsManager = (function () {
       filterInput.oninput = (e) => applyQuickToolFilter(e.target.value);
     }
 
-    // PDF events
-    const clearPdfThumbnails = () => {
-      thumbPagesMeta = [];
-      const thumbsGrid = document.getElementById("pdfThumbnailsGrid");
-      if (thumbsGrid) thumbsGrid.innerHTML = "";
-      document.getElementById("pdfExportCheckedBtn")?.classList.add("hidden");
-    };
-
-    const pdfInput = document.getElementById("pdfFilesInput");
-    if (pdfInput) {
-      pdfInput.onchange = (e) => {
-        const prevFirst = pdfFiles[0];
-        const added = Array.from(e.target.files || []);
-        pdfFiles = pdfFiles.concat(added);
-        e.target.value = "";
-        if (pdfFiles[0] !== prevFirst) clearPdfThumbnails();
-        renderPdfFileChips();
-        setPdfStatus(pdfFiles.length ? `Đang chọn ${pdfFiles.length} file PDF.` : "");
-      };
-    }
-
-    document.getElementById("pdfClearFilesBtn")?.addEventListener("click", () => {
-      pdfFiles = [];
-      if (pdfInput) pdfInput.value = "";
-      clearPdfThumbnails();
-      renderPdfFileChips();
-      setPdfStatus("");
-    });
-
-    document.getElementById("pdfFileChips")?.addEventListener("click", (e) => {
-      const moveBtn = e.target.closest("[data-pdf-move]");
-      if (moveBtn) {
-        const prevFirst = pdfFiles[0];
-        const [idxStr, deltaStr] = moveBtn.dataset.pdfMove.split(",");
-        const idx = Number(idxStr);
-        const delta = Number(deltaStr);
-        const target = idx + delta;
-        if (target >= 0 && target < pdfFiles.length) {
-          const tmp = pdfFiles[idx];
-          pdfFiles[idx] = pdfFiles[target];
-          pdfFiles[target] = tmp;
-          if (pdfFiles[0] !== prevFirst) clearPdfThumbnails();
-          renderPdfFileChips();
-        }
-        return;
-      }
-      const remBtn = e.target.closest("[data-pdf-remove]");
-      if (remBtn) {
-        const prevFirst = pdfFiles[0];
-        pdfFiles.splice(Number(remBtn.dataset.pdfRemove), 1);
-        if (pdfFiles[0] !== prevFirst) clearPdfThumbnails();
-        renderPdfFileChips();
-      }
-    });
-
-    document.getElementById("pdfMergeActionBtn")?.addEventListener("click", pdfMergeAll);
-    document.getElementById("pdfExtractRangeBtn")?.addEventListener("click", pdfExtractByRange);
-    document.getElementById("pdfRotateActionBtn")?.addEventListener("click", pdfRotateAll);
-    document.getElementById("pdfCropActionBtn")?.addEventListener("click", pdfCropMargins);
-    document.getElementById("pdfStampActionBtn")?.addEventListener("click", pdfStampWatermarkAndNumbers);
-    document.getElementById("imagesToPdfBtn")?.addEventListener("click", imagesToPdf);
-    document.getElementById("pdfRenderThumbsBtn")?.addEventListener("click", renderPdfThumbnails);
-    document.getElementById("pdfExportCheckedBtn")?.addEventListener("click", exportCheckedThumbPages);
-
-    document.getElementById("pdfThumbnailsGrid")?.addEventListener("change", (e) => {
-      if (e.target.classList.contains("pdf-thumb-cb")) {
-        const idx = Number(e.target.dataset.thumbIdx);
-        if (thumbPagesMeta[idx]) {
-          thumbPagesMeta[idx].checked = Boolean(e.target.checked);
-          e.target.closest(".pdf-thumb-card")?.classList.toggle("is-unchecked", !thumbPagesMeta[idx].checked);
-        }
-      }
-    });
-
     // Unit Converter events
     document.getElementById("weightValA")?.addEventListener("input", () => updateWeightConverter("A"));
     document.getElementById("weightUnitA")?.addEventListener("change", () => updateWeightConverter("A"));
@@ -2230,7 +1832,15 @@ window.DhpToolsManager = (function () {
     const targetCat = [queryCat, pendingCat, currentCat].find((c) => validCats.includes(c)) || "pdf";
 
     switchCategory(targetCat);
-    renderPdfFileChips();
+    window.DhpPdfSuite?.init?.({
+      ensurePdfLib,
+      ensurePdfJs,
+      ensureJsZipLib,
+      downloadBlob,
+      downloadBytes,
+      notify,
+      esc
+    });
     updateWeightConverter("A");
     updateLengthConverter("A");
     updatePercentageCalc();

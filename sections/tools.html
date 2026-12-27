@@ -30,111 +30,56 @@
     </div>
 
     <!-- =========================================================
-         NHÓM 1: PDF TOOLS (TRỌNG TÂM ƯU TIÊN)
+         NHÓM 1: PDF SUITE PRO (26 CÔNG CỤ CỤC BỘ KIỂU JELLYKIT)
          ========================================================= -->
     <div id="toolGroupPdf" class="tool-cat-panel">
-      <div class="tool-dropzone">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
-          <strong>📂 Chọn một hoặc nhiều file PDF để thao tác:</strong>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+      <div id="pdfDropzonePro" class="pdf-dropzone-pro">
+        <div class="pdf-dropzone-top">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <strong>📂 Thả file PDF vào đây, bấm chọn hoặc dán <code>Ctrl+V</code></strong>
+            <span class="pdf-local-pill">🔒 100% Cục bộ • Không tải lên server</span>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
             <input type="file" id="pdfFilesInput" accept="application/pdf,.pdf" multiple />
             <button type="button" id="pdfClearFilesBtn" class="btn btn-outline btn-sm">Xóa danh sách</button>
           </div>
         </div>
         <div id="pdfFileChips" class="pdf-file-chips">
-          <span class="ai-hint" style="margin:0;">Chưa chọn file PDF nào. Bạn có thể bấm ↑/↓ trên từng file để đổi thứ tự gộp.</span>
+          <span class="ai-hint" style="margin:0;">Chưa chọn file PDF nào. Kéo-thả hoặc chọn nhiều file PDF để thao tác ngay với cả 26 công cụ bên dưới.</span>
         </div>
         <div id="pdfGlobalStatus" class="ai-hint" style="margin:0;font-weight:700;color:var(--accent);"></div>
       </div>
 
-      <div class="tool-cards-grid">
-        <div class="tool-card" data-tool-keywords="pdf gop merge noi file trang">
-          <div class="tool-card-head">
-            <span class="tool-badge">PDF 01</span>
+      <div class="pdf-workbench">
+        <aside class="pdf-rail" aria-label="Danh sách 26 công cụ PDF">
+          <input
+            type="search"
+            id="pdfToolSearchInput"
+            class="tool-field"
+            placeholder="🔍 Tìm nhanh trong 26 công cụ PDF..."
+            autocomplete="off"
+          />
+          <div id="pdfRailCats" class="pdf-rail-cats" role="tablist" aria-label="Nhóm công cụ PDF">
+            <button type="button" class="pdf-rail-cat-btn active" data-pdf-cat="popular">⭐ Phổ biến</button>
+            <button type="button" class="pdf-rail-cat-btn" data-pdf-cat="organize">🧩 Tổ chức</button>
+            <button type="button" class="pdf-rail-cat-btn" data-pdf-cat="edit">✍️ Ký & Sửa</button>
+            <button type="button" class="pdf-rail-cat-btn" data-pdf-cat="print">🗜️ Nén & In</button>
+            <button type="button" class="pdf-rail-cat-btn" data-pdf-cat="convert">🔄 Chuyển đổi</button>
+            <button type="button" class="pdf-rail-cat-btn" data-pdf-cat="inspect">🔍 Kiểm tra</button>
+            <button type="button" class="pdf-rail-cat-btn" data-pdf-cat="all">Tất cả (26)</button>
           </div>
-          <h4>Gộp & Sắp xếp file PDF</h4>
-          <p class="tool-desc">Nối toàn bộ các file PDF trong danh sách phía trên theo đúng thứ tự đã sắp xếp.</p>
-          <button type="button" id="pdfMergeActionBtn" class="btn btn-primary btn-sm" style="margin-top:auto;">Gộp & Tải file PDF</button>
-        </div>
+          <div id="pdfRailList" class="pdf-rail-list"></div>
+        </aside>
 
-        <div class="tool-card" data-tool-keywords="pdf tach xoa trang filter range">
-          <div class="tool-card-head">
-            <span class="tool-badge">PDF 02</span>
+        <div id="pdfStage" class="pdf-stage">
+          <div class="pdf-stage-head">
+            <div>
+              <h4 id="pdfStageTitle">PDF Studio — Tổ chức trang trực quan</h4>
+              <p id="pdfStageDesc">Kéo-thả sắp xếp, xoay từng trang riêng, nhân bản, xóa, chèn trang trắng và xuất file PDF mới.</p>
+            </div>
+            <span id="pdfStageBadge" class="tool-badge">PDF STUDIO</span>
           </div>
-          <h4>Tách / Xóa trang theo dải số</h4>
-          <p class="tool-desc">Áp dụng cho file PDF đầu tiên. Nhập trang giữ lại (VD: <code>2-end</code> bỏ trang 1, hoặc <code>1,3,5-8</code>).</p>
-          <input type="text" id="pdfRangeInput" class="tool-field" value="2-end" placeholder="VD: 2-end hoặc 1,3,5-7" />
-          <button type="button" id="pdfExtractRangeBtn" class="btn btn-outline btn-sm">Xuất các trang đã chọn</button>
-        </div>
-
-        <div class="tool-card" data-tool-keywords="pdf xoay rotate lat trang">
-          <div class="tool-card-head">
-            <span class="tool-badge">PDF 03</span>
-          </div>
-          <h4>Xoay trang PDF</h4>
-          <p class="tool-desc">Xoay chiều toàn bộ trang của file PDF đầu tiên khi scan bị ngược/ngang.</p>
-          <select id="pdfRotateSelect" class="tool-select">
-            <option value="90">Xoay 90° theo chiều kim đồng hồ</option>
-            <option value="180">Xoay 180°</option>
-            <option value="270">Xoay 270° (ngược chiều kim đồng hồ)</option>
-          </select>
-          <button type="button" id="pdfRotateActionBtn" class="btn btn-outline btn-sm">Xoay & Tải PDF</button>
-        </div>
-
-        <div class="tool-card" data-tool-keywords="pdf cat le crop margin">
-          <div class="tool-card-head">
-            <span class="tool-badge">PDF 04</span>
-          </div>
-          <h4>Cắt lề trang PDF (Crop)</h4>
-          <p class="tool-desc">Thu gọn lề trắng thừa 4 cạnh (tính theo điểm ảnh pt) cho file PDF đầu tiên.</p>
-          <div class="tool-row-2">
-            <input type="number" id="pdfCropTopBottom" class="tool-field" value="24" min="0" max="200" placeholder="Lề trên/dưới (pt)" />
-            <input type="number" id="pdfCropLeftRight" class="tool-field" value="24" min="0" max="200" placeholder="Lề trái/phải (pt)" />
-          </div>
-          <button type="button" id="pdfCropActionBtn" class="btn btn-outline btn-sm">Cắt lề & Tải PDF</button>
-        </div>
-
-        <div class="tool-card" data-tool-keywords="pdf danh so trang watermark dong dau nhan">
-          <div class="tool-card-head">
-            <span class="tool-badge">PDF 05</span>
-          </div>
-          <h4>Đánh số trang & Watermark</h4>
-          <p class="tool-desc">Đóng chữ mờ (tùy chọn) và đánh số trang ở góc dưới cho file PDF đầu tiên.</p>
-          <input type="text" id="pdfWatermarkInput" class="tool-field" placeholder="Chữ watermark (VD: NỘI BỘ — để trống nếu chỉ đánh số)" />
-          <label class="dhp-toggle-label" style="font-size:0.82rem;">
-            <input type="checkbox" id="pdfPageNumberCheck" checked />
-            <span>Tự động đánh số trang (1 / N) ở góc dưới</span>
-          </label>
-          <button type="button" id="pdfStampActionBtn" class="btn btn-outline btn-sm">Áp dụng & Tải PDF</button>
-        </div>
-
-        <div class="tool-card" data-tool-keywords="anh sang pdf images to pdf jpg png">
-          <div class="tool-card-head">
-            <span class="tool-badge">PDF 06</span>
-          </div>
-          <h4>Ghép nhiều ảnh → 1 file PDF</h4>
-          <p class="tool-desc">Chọn nhiều ảnh chụp hóa đơn, giấy tờ (<code>JPG</code>, <code>PNG</code>) để đóng gói thành 1 file PDF.</p>
-          <input type="file" id="imagesToPdfInput" accept="image/png,image/jpeg,image/webp" multiple />
-          <button type="button" id="imagesToPdfBtn" class="btn btn-outline btn-sm">Tạo PDF từ ảnh</button>
-        </div>
-
-        <div class="tool-card tool-card-wide" data-tool-keywords="pdf to png jpg thumbnail chon trang xuat anh">
-          <div class="tool-card-head">
-            <span class="tool-badge">PDF 07 — TRỰC QUAN</span>
-          </div>
-          <h4>PDF → PNG / JPG & Tích chọn giữ/xóa từng trang trên Thumbnail</h4>
-          <p class="tool-desc">
-            Render từng trang của file PDF đầu tiên: tải từng trang thành ảnh PNG/JPG, hoặc bỏ tích các trang thừa rồi xuất thành file PDF mới.
-          </p>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-            <select id="pdfRenderScaleSelect" class="tool-select" style="width:auto;">
-              <option value="1.2">Độ nét tiêu chuẩn (1.2x)</option>
-              <option value="2.0" selected>Độ nét cao in ấn (2.0x)</option>
-            </select>
-            <button type="button" id="pdfRenderThumbsBtn" class="btn btn-primary btn-sm">Hiển thị thumbnail các trang</button>
-            <button type="button" id="pdfExportCheckedBtn" class="btn btn-outline btn-sm hidden">Xuất PDF chỉ gồm các trang đang tích</button>
-          </div>
-          <div id="pdfThumbnailsGrid" class="pdf-thumb-grid"></div>
+          <div id="pdfStageBody" class="pdf-stage-body"></div>
         </div>
       </div>
     </div>
