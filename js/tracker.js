@@ -1,0 +1,359 @@
+window.DhpTrackerManager = (function () {
+  // Strictly in-memory state — synced directly with Cloudflare KV by Google email (zero localStorage)
+  let items = [];
+  let isAuthenticated = false;
+  let statusFilter = "active";
+  let kindFilter = "all";
+  let isSyncing = false;
+  let authListenerBound = false;
+
+  const notify = (msg) => {
+    if (window.DhpUtils?.showToast) window.DhpUtils.showToast(msg);
+    else if (typeof window.showToast === "function") window.showToast(msg);
+  };
+
+  function render() {
+    window.DhpTrackerUI?.renderList?.({
+      items,
+      isAuthenticated,
+      statusFilter,
+      kindFilter,
+      handlers: { onAction: handleItemAction }
+    });
+  }
+
+  function refreshMainCalendarSilently() {
+    if (typeof window.GoogleCalendarManager?.loadEvents === "function") {
+      window.GoogleCalendarManager.loadEvents({ skipRefresh: true }).catch(() => {});
+    }
+  }
+
+  async function fetchFromKv({ autoReconcile = true } = {}) {
+    try {
+      const res = await window.DhpTrackerApi.list();
+      isAuthenticated = Boolean(res && res.authenticated);
+      items = Array.isArray(res?.items) ? res.items : [];
+      render();
+
+      if (isAuthenticated && autoReconcile && items.length > 0) {
+        await syncWithCalendar({ silent: true });
+      }
+    } catch {
+      isAuthenticated = false;
+      items = [];
+      render();
+    }
+  }
+
+  async function syncWithCalendar({ silent = false } = {}) {
+    if (isSyncing || !isAuthenticated) return;
+    isSyncing = true;
+    const syncBtn = document.getElementById("trackerSyncCalBtn");
+    if (syncBtn && !silent) {
+      syncBtn.disabled = true;
+      syncBtn.textContent = "Đang đồng bộ...";
+    }
+
+    try {
+      const Cal = window.DhpTrackerCalendar;
+      const result = await Cal.reconcileFromCalendar(items);
+      if (!result.ok) {
+        if (!silent) notify("Chưa thể kết nối Google Calendar (hãy thử làm mới phiên đăng nhập).");
+        return;
+      }
+
+      if (result.updates.length > 0) {
+        const kvRes = await window.DhpTrackerApi.syncBatch(result.updates);
+        if (kvRes?.ok && Array.isArray(kvRes.items)) {
+          items = kvRes.items;
+          render();
+        }
+        const msgs = [];
+        if (result.modifiedCount > 0) msgs.push(`cập nhật ${result.modifiedCount} mục từ Calendar`);
+        if (result.unlinkedCount > 0) msgs.push(`${result.unlinkedCount} mục mất liên kết Calendar`);
+        notify(`🔄 Đồng bộ 2 chiều xong: ${msgs.join(", ")}.`);
+      } else if (!silent) {
+        notify("✅ Đã kiểm tra — tất cả mục đều đang đồng bộ với Google Calendar.");
+      }
+    } catch {
+      if (!silent) notify("Lỗi đồng bộ 2 chiều với Google Calendar.");
+    } finally {
+      isSyncing = false;
+      if (syncBtn && !silent) {
+        syncBtn.disabled = false;
+        syncBtn.textContent = "🔄 Đồng bộ Calendar";
+      }
+    }
+  }
+
+  async function saveItem(payload, existingItem = null) {
+    const Api = window.DhpTrackerApi;
+    const Cal = window.DhpTrackerCalendar;
+
+    try {
+      if (!existingItem) {
+        // 1) Create in Cloudflare KV first to obtain stable trk_* ID
+        const createdRes = await Api.create({
+          ...payload,
+          status: "active",
+          calendarSyncStatus: payload.syncCalendar ? "pending" : "disabled"
+        });
+        if (!createdRes?.ok || !createdRes.item) {
+          notify(createdRes?.error || "Không thể lưu mục mới lên Cloudflare KV.");
+          return false;
+        }
+
+        let item = createdRes.item;
+        // 2) Push to Google Calendar with private tracker tag
+        if (item.syncCalendar) {
+          const calRes = await Cal.upsertCalendarEvent(item);
+          if (calRes.ok) {
+            const upd = await Api.update(item.id, calRes);
+            if (upd?.ok && upd.item) item = upd.item;
+          }
+        }
+
+        items = [item, ...items.filter((x) => x.id !== item.id)];
+        statusFilter = "active";
+        syncTabButtons();
+        render();
+        refreshMainCalendarSilently();
+        notify(
+          item.calendarSyncStatus === "synced"
+            ? `✅ Đã lưu "${item.name}" vào KV & đồng bộ Google Calendar!`
+            : `✅ Đã lưu "${item.name}" vào Cloudflare KV!`
+        );
+        return true;
+      }
+
+      // Edit existing item
+      let nextPatch = { ...payload };
+      if (existingItem.status === "active") {
+        if (payload.syncCalendar) {
+          const calRes = await Cal.upsertCalendarEvent({ ...existingItem, ...payload });
+          if (calRes.ok) {
+            nextPatch = { ...nextPatch, ...calRes };
+          }
+        } else if (existingItem.calendarEventId) {
+          await Cal.deleteCalendarEvent(existingItem.calendarEventId);
+          nextPatch = {
+            ...nextPatch,
+            calendarEventId: "",
+            calendarEtag: "",
+            calendarUpdatedAt: "",
+            calendarSyncStatus: "disabled"
+          };
+        }
+      }
+
+      const updRes = await Api.update(existingItem.id, nextPatch);
+      if (!updRes?.ok || !updRes.item) {
+        notify(updRes?.error || "Không thể cập nhật mục trên Cloudflare KV.");
+        return false;
+      }
+
+      items = items.map((x) => (x.id === existingItem.id ? updRes.item : x));
+      render();
+      refreshMainCalendarSilently();
+      notify(`✅ Đã cập nhật "${updRes.item.name}".`);
+      return true;
+    } catch {
+      notify("Lỗi kết nối khi lưu mục theo dõi.");
+      return false;
+    }
+  }
+
+  async function savePoBatch(selectedDrafts = []) {
+    const Api = window.DhpTrackerApi;
+    const Cal = window.DhpTrackerCalendar;
+    try {
+      const batchRes = await Api.createBatch(
+        selectedDrafts.map((d) => ({
+          ...d,
+          status: "active",
+          remindDaysBefore: 3,
+          calendarSyncStatus: d.syncCalendar ? "pending" : "disabled"
+        }))
+      );
+      if (!batchRes?.ok || !Array.isArray(batchRes.items)) {
+        notify(batchRes?.error || "Không thể lưu các mốc PO vào Cloudflare KV.");
+        return false;
+      }
+
+      const calSyncPatches = [];
+      let syncedCount = 0;
+      for (const created of batchRes.items) {
+        if (!created.syncCalendar) continue;
+        const calRes = await Cal.upsertCalendarEvent(created);
+        if (calRes.ok) {
+          syncedCount++;
+          calSyncPatches.push({ id: created.id, ...calRes });
+        }
+      }
+
+      if (calSyncPatches.length > 0) {
+        const syncedKv = await Api.syncBatch(calSyncPatches);
+        if (syncedKv?.ok && Array.isArray(syncedKv.items)) {
+          items = syncedKv.items;
+        } else {
+          await fetchFromKv({ autoReconcile: false });
+        }
+      } else {
+        await fetchFromKv({ autoReconcile: false });
+      }
+
+      statusFilter = "active";
+      syncTabButtons();
+      render();
+      refreshMainCalendarSilently();
+      notify(`✅ Đã lưu ${batchRes.items.length} mốc PO vào KV & đặt nhắc trước 3 ngày (${syncedCount} sự kiện Calendar)!`);
+      return true;
+    } catch {
+      notify("Lỗi khi lưu các mốc PO.");
+      return false;
+    }
+  }
+
+  async function handleItemAction(action, id) {
+    const item = items.find((x) => x.id === id);
+    if (!item) return;
+
+    const Api = window.DhpTrackerApi;
+    const Cal = window.DhpTrackerCalendar;
+
+    if (action === "edit") {
+      window.DhpTrackerUI.openItemModal({ item, onSave: saveItem });
+      return;
+    }
+
+    if (action === "relink") {
+      const calRes = await Cal.upsertCalendarEvent({ ...item, calendarEventId: "" });
+      if (!calRes.ok) {
+        notify("Không tạo lại được sự kiện trên Google Calendar.");
+        return;
+      }
+      const upd = await Api.update(item.id, { ...calRes, syncCalendar: true });
+      if (upd?.ok && upd.item) {
+        items = items.map((x) => (x.id === item.id ? upd.item : x));
+        render();
+        refreshMainCalendarSilently();
+        notify(`📅 Đã tạo lại liên kết Calendar cho "${item.name}".`);
+      }
+      return;
+    }
+
+    if (action === "toggle-status") {
+      const nextStatus = item.status === "archived" ? "active" : "archived";
+      let patch = { status: nextStatus };
+
+      if (nextStatus === "archived") {
+        // Archive -> remove future Calendar event so it stops reminding
+        if (item.calendarEventId) {
+          await Cal.deleteCalendarEvent(item.calendarEventId);
+        }
+        patch = {
+          ...patch,
+          calendarEventId: "",
+          calendarEtag: "",
+          calendarUpdatedAt: "",
+          calendarSyncStatus: item.syncCalendar ? "pending" : "disabled"
+        };
+      } else if (item.syncCalendar) {
+        // Restore -> recreate Calendar event
+        const calRes = await Cal.upsertCalendarEvent({ ...item, status: "active", calendarEventId: "" });
+        if (calRes.ok) patch = { ...patch, ...calRes };
+      }
+
+      const upd = await Api.update(item.id, patch);
+      if (upd?.ok && upd.item) {
+        items = items.map((x) => (x.id === item.id ? upd.item : x));
+        render();
+        refreshMainCalendarSilently();
+        notify(
+          nextStatus === "archived"
+            ? `📦 Đã lưu trữ "${item.name}" và gỡ nhắc trên Calendar.`
+            : `✅ Đã khôi phục "${item.name}" và đồng bộ lại Calendar.`
+        );
+      }
+      return;
+    }
+
+    if (action === "delete") {
+      if (!window.confirm(`Xóa vĩnh viễn "${item.name}" khỏi danh sách và Google Calendar?`)) return;
+      if (item.calendarEventId) {
+        await Cal.deleteCalendarEvent(item.calendarEventId);
+      }
+      const delRes = await Api.remove(item.id);
+      if (delRes?.ok) {
+        items = items.filter((x) => x.id !== item.id);
+        render();
+        refreshMainCalendarSilently();
+        notify(`🗑️ Đã xóa "${item.name}".`);
+      }
+    }
+  }
+
+  function syncTabButtons() {
+    document.querySelectorAll("[data-tracker-status]").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.trackerStatus === statusFilter);
+    });
+    document.querySelectorAll("[data-tracker-kind]").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.trackerKind === kindFilter);
+    });
+  }
+
+  function bindSectionEvents() {
+    if (!document.getElementById("subscriptionTrackerSection")) return;
+
+    document.getElementById("trackerAddBtn")?.addEventListener("click", () => {
+      window.DhpTrackerUI.openItemModal({ onSave: saveItem });
+    });
+
+    document.getElementById("trackerPoAiBtn")?.addEventListener("click", () => {
+      window.DhpTrackerUI.openPoAiModal({ onConfirmSave: savePoBatch, notify });
+    });
+
+    document.getElementById("trackerSyncCalBtn")?.addEventListener("click", () => {
+      syncWithCalendar({ silent: false });
+    });
+
+    document.querySelectorAll("[data-tracker-status]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        statusFilter = btn.dataset.trackerStatus || "active";
+        syncTabButtons();
+        render();
+      });
+    });
+
+    document.querySelectorAll("[data-tracker-kind]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        kindFilter = btn.dataset.trackerKind || "all";
+        syncTabButtons();
+        render();
+      });
+    });
+
+    if (!authListenerBound) {
+      authListenerBound = true;
+      window.addEventListener("dhp:auth-updated", (e) => {
+        const loggedIn = Boolean(e?.detail?.isLoggedIn);
+        if (!loggedIn) {
+          isAuthenticated = false;
+          items = [];
+          render();
+        } else if (document.getElementById("subscriptionTrackerSection")) {
+          fetchFromKv({ autoReconcile: true });
+        }
+      });
+    }
+
+    syncTabButtons();
+    fetchFromKv({ autoReconcile: true });
+  }
+
+  return {
+    bindSectionEvents,
+    fetchFromKv,
+    syncWithCalendar
+  };
+})();

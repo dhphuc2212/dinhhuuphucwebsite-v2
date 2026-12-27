@@ -2,6 +2,7 @@ import { handleAuthRoutes } from "./auth/auth.js";
 import { handleChatRoutes } from "./ai/chat.js";
 import { handleChatHistoryRoutes } from "./history/chat-history.js";
 import { handleSecondBrainRoutes } from "./brain/routes.js";
+import { handleTrackerRoutes } from "./tracker/routes.js";
 import { handleNotepadRoutes } from "./notepad/notepad.js";
 import { handleTranslateRoutes } from "./translate/translate.js";
 import { handleStaticPages } from "./pages/pages.js";
@@ -14,6 +15,7 @@ export default {
     const handlers = [
       () => handleAuthRoutes(pathname, request, env, url),
       () => handleSecondBrainRoutes(pathname, request, env),
+      () => handleTrackerRoutes(pathname, request, env),
       () => handleChatHistoryRoutes(pathname, request, env, url),
       () => handleChatRoutes(pathname, request, env),
       () => handleNotepadRoutes(pathname, request, env),

@@ -147,4 +147,47 @@
       </div>
     </div>
   </div>
+
+  <div class="tracker-section-card hover-card" id="subscriptionTrackerSection">
+    <div class="tracker-header">
+      <div>
+        <div class="section-eyebrow">04 / THEO DÕI SUBSCRIPTION & HẠN CHỨNG TỪ</div>
+        <h3 class="card-title">Đếm ngược Gia hạn & Hạn giao hàng PO</h3>
+        <p class="tracker-sub">
+          Tối giản theo phong cách Tilla — lưu trực tiếp trên Cloudflare KV theo tài khoản Google, đồng bộ 2 chiều với Google Calendar và dùng AI đọc hạn giao hàng từ PO (tự nhắc trước 3 ngày).
+        </p>
+      </div>
+
+      <div class="tracker-header-actions" id="trackerHeaderActions">
+        <button type="button" id="trackerPoAiBtn" class="btn btn-outline btn-sm">✨ AI đọc PO</button>
+        <button type="button" id="trackerSyncCalBtn" class="btn btn-outline btn-sm">🔄 Đồng bộ Calendar</button>
+        <button type="button" id="trackerAddBtn" class="btn btn-primary btn-sm">+ Thêm mục</button>
+      </div>
+    </div>
+
+    <div id="trackerSummaryStrip" class="tracker-summary-strip hidden"></div>
+
+    <div id="trackerToolbar" class="tracker-toolbar hidden">
+      <div class="tracker-status-tabs" role="tablist" aria-label="Trạng thái theo dõi">
+        <button type="button" class="tracker-tab-btn active" data-tracker-status="active">
+          Đang theo dõi (<span id="trackerActiveCount">0</span>)
+        </button>
+        <button type="button" class="tracker-tab-btn" data-tracker-status="archived">
+          Lưu trữ (<span id="trackerArchivedCount">0</span>)
+        </button>
+      </div>
+
+      <div class="tracker-kind-filters" role="tablist" aria-label="Loại mục">
+        <button type="button" class="tracker-kind-pill active" data-tracker-kind="all">Tất cả</button>
+        <button type="button" class="tracker-kind-pill" data-tracker-kind="subscription">🔁 Subscription</button>
+        <button type="button" class="tracker-kind-pill" data-tracker-kind="document">📄 PO & Chứng từ</button>
+      </div>
+    </div>
+
+    <div id="trackerListContainer" class="tracker-list">
+      <div class="calendar-empty-state">
+        Đăng nhập tài khoản Google để theo dõi Subscription, hạn giao hàng PO và đồng bộ 2 chiều với Google Calendar.
+      </div>
+    </div>
+  </div>
 </section>

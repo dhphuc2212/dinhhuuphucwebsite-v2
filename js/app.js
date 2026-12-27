@@ -127,6 +127,7 @@
     if (targetTab === "about") {
       startTypewriter();
       window.GoogleCalendarManager?.bindSectionEvents?.();
+      window.DhpTrackerManager?.bindSectionEvents?.();
     } else if (targetTab === "work") {
       window.initWorkSection?.();
     } else if (targetTab === "minigame") {
