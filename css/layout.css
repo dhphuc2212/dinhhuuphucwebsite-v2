@@ -1,0 +1,447 @@
+/* =========================================================
+   DHP FLUID LAYOUT SHELL & ADAPTIVE NAVIGATION
+   Single source of truth for responsive sizing across all viewports
+   ========================================================= */
+
+:root {
+  --container-max: 1280px;
+  --gutter: clamp(12px, 2.5vw, 24px);
+  --card-pad: clamp(16px, 2.4vw, 28px);
+  --section-gap: clamp(16px, 2.2vw, 24px);
+  --header-h: clamp(60px, 6vw, 70px);
+}
+
+html,
+body {
+  max-width: 100%;
+  overflow-x: clip;
+}
+
+.container {
+  width: min(var(--container-max), 100%);
+  max-width: var(--container-max);
+  margin-inline: auto;
+  padding-inline: var(--gutter);
+}
+
+.site-main {
+  flex: 1;
+  padding-block: clamp(18px, 3vw, 32px) clamp(72px, 9vw, 96px);
+}
+
+.section-mount,
+.tab-panel,
+.card,
+.profile-card,
+.ai-hub-card,
+.intro-card,
+.calendar-section-card,
+.work-hero-card,
+.work-video-card,
+.pricing-card,
+.minigame-shell,
+.tools-shell,
+.sb-panel,
+.sb-tab-header-card,
+.info-mini-box,
+.pillar-box {
+  min-width: 0;
+}
+
+/* =========================================================
+   STICKY FLUID HEADER (NEVER OVERFLOWS AT ANY WIDTH)
+   ========================================================= */
+.site-header {
+  position: sticky;
+  top: 0;
+  z-index: 1000;
+  width: 100%;
+}
+
+.header-inner {
+  width: min(1360px, 100%);
+  max-width: 1360px;
+  min-height: var(--header-h);
+  height: var(--header-h);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: clamp(8px, 1vw, 14px);
+  flex-wrap: nowrap;
+}
+
+.brand-logo {
+  display: inline-flex;
+  align-items: center;
+  gap: clamp(7px, 0.9vw, 10px);
+  text-decoration: none;
+  font-weight: 800;
+  font-size: clamp(0.95rem, 0.85rem + 0.3vw, 1.06rem);
+  white-space: nowrap;
+  flex-shrink: 0;
+  min-width: 0;
+}
+
+.brand-mark {
+  width: clamp(32px, 2.8vw, 36px);
+  height: clamp(32px, 2.8vw, 36px);
+  font-size: clamp(0.76rem, 0.72rem + 0.15vw, 0.84rem);
+  flex-shrink: 0;
+}
+
+.brand-name {
+  white-space: nowrap;
+}
+
+.main-nav {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 4px;
+  flex-shrink: 0;
+}
+
+.nav-btn {
+  padding: 6px 10px;
+  font-size: 0.84rem;
+  border-radius: 9px;
+  gap: 5px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.nav-num {
+  font-size: 0.72rem;
+}
+
+.header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.header-actions .btn-sm {
+  height: 36px;
+  padding: 0 11px;
+  font-size: 0.82rem;
+  white-space: nowrap;
+}
+
+/* Fluidly trim optional labels on medium desktop before switching to drawer */
+@media (max-width: 1320px) {
+  .dhp-theme-prefix,
+  .site-header .nav-num {
+    display: none;
+  }
+}
+
+/* Mobile / Compact Drawer Controls (hidden on wide desktop) */
+.mobile-menu-toggle-btn,
+.mobile-nav-backdrop,
+.mobile-drawer-account-card,
+.mobile-drawer-zalo-row,
+.mobile-drawer-theme-row,
+.mobile-drawer-lang-row {
+  display: none;
+}
+
+/* Switch header smoothly into Adaptive Drawer whenever horizontal nav would crowd */
+@media (max-width: 1150px) {
+  .mobile-nav-backdrop.show {
+    touch-action: none;
+  }
+
+  .header-inner {
+    height: 62px;
+    min-height: 62px;
+  }
+
+  .brand-logo {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .brand-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  /* Keep top bar ultra-clean: Logo + optional auth (hidden on <=640px) + Hamburger */
+  .site-header .dhp-theme-menu-wrap,
+  .site-header .dhp-lang-menu-wrap,
+  .site-header .header-actions > a[href*="zalo.me"] {
+    display: none;
+  }
+
+  .mobile-menu-toggle-btn {
+    display: inline-flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    gap: 5px;
+    width: 44px;
+    height: 44px;
+    border-radius: 12px;
+    background: var(--bg-elevated);
+    border: 1px solid var(--border-color);
+    cursor: pointer;
+    padding: 0;
+    flex-shrink: 0;
+    order: 3;
+    transition: border-color 0.2s ease, background-color 0.2s ease;
+  }
+
+  .mobile-menu-toggle-btn:hover {
+    border-color: var(--accent);
+  }
+
+  .mobile-menu-toggle-btn span {
+    display: block;
+    width: 19px;
+    height: 2px;
+    background: var(--text-primary);
+    border-radius: 2px;
+    transition: transform 0.2s ease, opacity 0.2s ease;
+  }
+
+  .mobile-menu-toggle-btn.is-active span:nth-child(1) {
+    transform: translateY(7px) rotate(45deg);
+  }
+
+  .mobile-menu-toggle-btn.is-active span:nth-child(2) {
+    opacity: 0;
+  }
+
+  .mobile-menu-toggle-btn.is-active span:nth-child(3) {
+    transform: translateY(-7px) rotate(-45deg);
+  }
+
+  .site-header .main-nav {
+    display: none;
+  }
+
+  .site-header .main-nav.is-mobile-open {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    position: absolute;
+    top: calc(100% + 8px);
+    left: var(--gutter);
+    right: var(--gutter);
+    max-width: 420px;
+    margin-left: auto;
+    max-height: calc(100dvh - 82px);
+    overflow-y: auto;
+    padding: 12px;
+    gap: 6px;
+    border-radius: 18px;
+    background: var(--bg-surface);
+    border: 1px solid var(--border-hover);
+    box-shadow: var(--dropdown-shadow);
+    z-index: 1020;
+  }
+
+  .site-header .main-nav.is-mobile-open .nav-num {
+    display: inline;
+  }
+
+  .site-header .main-nav.is-mobile-open .nav-btn {
+    width: 100%;
+    min-height: 44px;
+    justify-content: flex-start;
+    padding: 10px 14px;
+    font-size: 0.94rem;
+    border-radius: 12px;
+    gap: 10px;
+  }
+
+  .mobile-drawer-account-card {
+    display: block;
+    padding-bottom: 10px;
+    margin-bottom: 4px;
+    border-bottom: 1px solid var(--border-color);
+  }
+
+  .mobile-drawer-account-card .btn {
+    width: 100%;
+    min-height: 44px;
+    justify-content: center;
+  }
+
+  .mobile-acc-info-btn {
+    width: 100%;
+    min-height: 48px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 10px;
+    border-radius: 12px;
+    background: var(--bg-elevated);
+    border: 1px solid var(--border-color);
+    color: var(--text-primary);
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .mobile-acc-meta {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .mobile-acc-name {
+    font-size: 0.9rem;
+    font-weight: 700;
+    color: var(--text-primary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .mobile-acc-email {
+    font-size: 0.74rem;
+    color: var(--accent);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .mobile-acc-arrow {
+    font-size: 0.76rem;
+    color: var(--text-secondary);
+    white-space: nowrap;
+  }
+
+  .mobile-drawer-zalo-row {
+    display: block;
+    padding-top: 8px;
+    margin-top: 4px;
+    border-top: 1px solid var(--border-color);
+  }
+
+  .mobile-drawer-zalo-row .btn {
+    width: 100%;
+    min-height: 44px;
+    justify-content: center;
+  }
+
+  .mobile-drawer-theme-row,
+  .mobile-drawer-lang-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 6px 4px;
+    margin-top: 4px;
+    border-top: 1px solid var(--border-color);
+  }
+
+  .mobile-drawer-theme-label,
+  .mobile-drawer-lang-label {
+    font-size: 0.82rem;
+    font-weight: 600;
+    color: var(--text-secondary);
+  }
+
+  .mobile-drawer-theme-icons,
+  .mobile-drawer-lang-btns {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .mobile-drawer-theme-icons .dhp-theme-option {
+    width: auto;
+    min-height: 40px;
+    padding: 0 12px;
+    border: 1px solid var(--border-color);
+    background: var(--bg-elevated);
+    border-radius: 10px;
+    font-size: 0.82rem;
+    gap: 6px;
+  }
+
+  .mobile-drawer-theme-icons .dhp-theme-option.is-active {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+
+  .mobile-lang-choice {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 40px;
+    padding: 0 12px;
+    border-radius: 10px;
+    border: 1px solid var(--border-color);
+    background: var(--bg-elevated);
+    color: var(--text-primary);
+    font-family: "JetBrains Mono", monospace;
+    font-size: 0.8rem;
+    font-weight: 700;
+    cursor: pointer;
+  }
+
+  .mobile-lang-choice.is-active,
+  .mobile-lang-choice.active {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+
+  .mobile-nav-backdrop.show {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.5);
+    backdrop-filter: blur(2px);
+    z-index: 990;
+  }
+}
+
+/* On narrow phones (<= 640px), move auth exclusively into the Drawer so Brand Name NEVER truncates and Login is never duplicated */
+@media (max-width: 640px) {
+  .site-header .header-auth {
+    display: none;
+  }
+}
+
+/* =========================================================
+   SAFE FOOTER, FLOATING NOTEPAD FAB & TOAST POSITIONING
+   ========================================================= */
+.site-footer {
+  padding-top: clamp(28px, 4vw, 40px);
+}
+
+.footer-top {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  gap: clamp(20px, 3vw, 32px);
+  padding-bottom: clamp(20px, 3vw, 32px);
+}
+
+.footer-bottom {
+  padding-block: 18px;
+  /* Reserve horizontal clearance on the right so the floating Notepad FAB never covers TP. Ho Chi Minh */
+  padding-right: clamp(72px, 16vw, 200px);
+}
+
+.toast-notice {
+  bottom: 78px;
+  right: var(--gutter);
+  max-width: min(420px, calc(100vw - 2 * var(--gutter)));
+}
+
+@media (max-width: 640px) {
+  .footer-bottom {
+    padding-right: 76px;
+  }
+
+  .toast-notice {
+    left: var(--gutter);
+    right: var(--gutter);
+    bottom: 74px;
+    text-align: center;
+  }
+}

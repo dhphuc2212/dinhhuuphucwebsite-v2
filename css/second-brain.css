@@ -1,47 +1,19 @@
-/* Fix thanh Header nằm gọn 1 hàng không rớt dòng khi có 4 tab */
-.site-header .header-inner {
-  flex-wrap: nowrap;
-  gap: 12px;
-}
-
-.site-header .brand-logo,
-.site-header .brand-name,
-.site-header .nav-btn,
-.site-header .header-actions,
-.site-header .header-actions .btn {
-  white-space: nowrap;
-}
-
-.site-header .main-nav {
-  flex-wrap: nowrap;
-  gap: 4px;
-}
-
-.site-header .nav-btn {
-  padding: 7px 11px;
-  font-size: 0.86rem;
-}
-
-.site-header .header-actions {
-  gap: 8px;
-}
-
-/* Giao diện Tab Second Brain — Xếp dọc: 1 ở trên, 2 ở dưới */
+/* Giao diện Tab Second Brain */
 .sb-tab-wrap {
-  padding: 12px 0 32px;
+  padding: 0 0 24px;
 }
 
 .sb-tab-header {
   display: flex;
   justify-content: space-between;
-  align-items: flex-end;
+  align-items: flex-start;
   flex-wrap: wrap;
   gap: 14px;
   margin-bottom: 20px;
 }
 
 .sb-tab-title {
-  font-size: 1.55rem;
+  font-size: clamp(1.3rem, 1.05rem + 0.8vw, 1.55rem);
   font-weight: 800;
   margin: 6px 0 4px;
 }
@@ -59,18 +31,12 @@
   border-radius: 999px;
   background: var(--accent-soft, #ccfbf1);
   color: var(--accent-dark, #0f766e);
-}
-
-.sb-grid {
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-  width: 100%;
+  max-width: 100%;
+  word-break: break-word;
 }
 
 .sb-panel {
   width: 100%;
-  padding: 22px;
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -242,10 +208,7 @@
   margin-bottom: 0;
 }
 
-@media (max-width: 960px) {
-  .site-header .header-inner {
-    flex-wrap: wrap;
-  }
+@media (max-width: 768px) {
   .sb-search-input {
     max-width: 100%;
     width: 100%;

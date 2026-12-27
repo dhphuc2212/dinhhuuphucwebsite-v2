@@ -32,20 +32,23 @@
     <!-- =========================================================
          NHÓM 1: PDF SUITE PRO (26 CÔNG CỤ CỤC BỘ KIỂU JELLYKIT)
          ========================================================= -->
-    <div id="toolGroupPdf" class="tool-cat-panel">
+    <div id="toolGroupPdf" class="tool-cat-panel pdf-suite-wrap">
       <div id="pdfDropzonePro" class="pdf-dropzone-pro">
-        <div class="pdf-dropzone-top">
-          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-            <strong>📂 Thả file PDF vào đây, bấm chọn hoặc dán <code>Ctrl+V</code></strong>
-            <span class="pdf-local-pill">🔒 100% Cục bộ • Không tải lên server</span>
+        <div class="pdf-dropzone-head">
+          <div class="pdf-dropzone-title">
+            <strong>📂 Chọn hoặc kéo-thả file PDF vào đây</strong>
+            <span class="tool-badge">🔒 100% Cục bộ • Không tải lên server</span>
           </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-            <input type="file" id="pdfFilesInput" accept="application/pdf,.pdf" multiple />
+          <div class="pdf-dropzone-actions">
+            <label class="pdf-file-picker-label" for="pdfFilesInput">
+              <span>➕ Chọn file PDF</span>
+              <input type="file" id="pdfFilesInput" class="pdf-file-picker-input" accept="application/pdf,.pdf" multiple />
+            </label>
             <button type="button" id="pdfClearFilesBtn" class="btn btn-outline btn-sm">Xóa danh sách</button>
           </div>
         </div>
         <div id="pdfFileChips" class="pdf-file-chips">
-          <span class="ai-hint" style="margin:0;">Chưa chọn file PDF nào. Kéo-thả hoặc chọn nhiều file PDF để thao tác ngay với cả 26 công cụ bên dưới.</span>
+          <span class="ai-hint" style="margin:0;">Chưa chọn file PDF nào. Chọn nhiều file hoặc kéo-thả để thao tác ngay với cả 26 công cụ bên dưới.</span>
         </div>
         <div id="pdfGlobalStatus" class="ai-hint" style="margin:0;font-weight:700;color:var(--accent);"></div>
       </div>
@@ -412,24 +415,30 @@
             </div>
 
             <div class="tool-row-3">
-              <input
-                type="text"
-                id="driveCopyExcludeInput"
-                class="tool-field"
-                placeholder="Bỏ qua tên chứa chuỗi (VD: .tmp, backup)"
-                autocomplete="off"
-              />
-              <input
-                type="number"
-                id="driveCopyLimitGbInput"
-                class="tool-field"
-                value="700"
-                min="1"
-                max="750"
-                step="10"
-                placeholder="Giới hạn dung lượng tối đa (GB)"
-              />
-              <label class="drive-copy-check-label">
+              <div class="tool-field-group">
+                <label for="driveCopyExcludeInput" class="tool-field-label">Bỏ qua tên chứa chuỗi</label>
+                <input
+                  type="text"
+                  id="driveCopyExcludeInput"
+                  class="tool-field"
+                  placeholder="VD: .tmp, backup"
+                  autocomplete="off"
+                />
+              </div>
+              <div class="tool-field-group">
+                <label for="driveCopyLimitGbInput" class="tool-field-label">Giới hạn tối đa (GB)</label>
+                <input
+                  type="number"
+                  id="driveCopyLimitGbInput"
+                  class="tool-field"
+                  value="700"
+                  min="1"
+                  max="750"
+                  step="10"
+                  placeholder="700"
+                />
+              </div>
+              <label class="drive-copy-check-label" style="align-self:end;">
                 <input type="checkbox" id="driveCopyWrapRootCheck" checked />
                 <span>Tạo thư mục con cùng tên nguồn trong đích</span>
               </label>

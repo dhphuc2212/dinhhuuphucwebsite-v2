@@ -308,7 +308,8 @@
   border-radius: 999px;
   background: #ffffff;
   border: 1px solid var(--border-color);
-  white-space: nowrap;
+  max-width: 100%;
+  line-height: 1.35;
 }
 
 .ai-sync-tag.cloud {

@@ -1,0 +1,454 @@
+/* =========================================================
+   DHP INTRINSIC & CONTAINER-DRIVEN RESPONSIVE RULES
+   Adapts cards, tables, forms, games & chat to container width
+   ========================================================= */
+
+/* Fluid touch-friendly form fields on coarse/mobile viewports */
+@media (max-width: 768px) {
+  input,
+  textarea,
+  select,
+  .chat-input,
+  .search-input,
+  .dhp-brain-input,
+  .dhp-brain-textarea,
+  .dhp-edit-input,
+  .dhp-np-textarea,
+  .dhp-np-title-input {
+    font-size: 16px;
+    max-width: 100%;
+  }
+
+  .dhp-notepad-fab {
+    right: 14px;
+    bottom: 16px;
+    width: 48px;
+    height: 48px;
+    padding: 0;
+    justify-content: center;
+    border-radius: 50%;
+    font-size: 0;
+  }
+
+  .dhp-notepad-fab::before {
+    content: "📝";
+    font-size: 1.2rem;
+  }
+}
+
+/* =========================================================
+   TAB 01 — HERO BENTO & AI CHAT FLUID ADAPTATION
+   ========================================================= */
+.hero-grid {
+  display: grid;
+  grid-template-columns: minmax(280px, 340px) minmax(0, 1fr);
+  gap: var(--section-gap);
+  align-items: stretch;
+}
+
+.intro-column {
+  display: flex;
+  flex-direction: column;
+}
+
+.intro-card {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: var(--card-pad);
+}
+
+.hero-headline {
+  font-size: clamp(1.38rem, 1.05rem + 1.25vw, 1.85rem);
+  word-break: break-word;
+}
+
+.section-title {
+  font-size: clamp(1.3rem, 1.05rem + 0.9vw, 1.65rem);
+}
+
+.card-title {
+  font-size: clamp(1.06rem, 0.96rem + 0.4vw, 1.22rem);
+}
+
+.info-mini-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 12px;
+}
+
+@media (min-width: 1024px) {
+  .info-mini-grid {
+    grid-template-columns: minmax(110px, 0.55fr) minmax(260px, 1.55fr) minmax(195px, 1fr);
+  }
+}
+
+.info-mini-box .mini-value {
+  min-height: 28px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: nowrap;
+  word-break: normal;
+  overflow-wrap: anywhere;
+}
+
+.copy-trigger {
+  font-size: clamp(0.79rem, 0.74rem + 0.14vw, 0.86rem);
+  white-space: nowrap;
+}
+
+.copy-icon {
+  flex-shrink: 0;
+}
+
+@media (max-width: 920px) {
+  .hero-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* AI Chat Container-Driven Layout */
+.ai-hub-card {
+  padding: var(--card-pad);
+  container-type: inline-size;
+  container-name: ai-hub;
+}
+
+.calendar-section-card {
+  padding: var(--card-pad);
+}
+
+.ai-hub-header {
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.ai-status-badge {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.ai-chat-main-bar {
+  flex-wrap: wrap;
+}
+
+.ai-chat-main-left {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.chat-messages {
+  height: clamp(320px, 50dvh, 460px);
+  padding: clamp(12px, 2vw, 16px);
+}
+
+.chat-input-bar {
+  align-items: stretch;
+}
+
+.chat-input-bar .chat-input {
+  min-height: 48px;
+  height: 52px;
+  padding: 11px 14px;
+}
+
+.chat-input-bar .btn {
+  min-height: 48px;
+  align-self: stretch;
+  flex-shrink: 0;
+}
+
+@container ai-hub (max-width: 560px) {
+  .chat-row {
+    max-width: 94%;
+  }
+
+  .chat-input-bar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .chat-input-bar .chat-input {
+    height: auto;
+    min-height: 76px;
+  }
+
+  .chat-input-bar .btn {
+    width: 100%;
+    min-height: 44px;
+    justify-content: center;
+  }
+}
+
+/* =========================================================
+   TAB 02 — WORK & CONTAINER-DRIVEN PRICING TABLE
+   ========================================================= */
+.work-hero-card,
+.work-video-card,
+.pricing-card {
+  padding: var(--card-pad);
+}
+
+.pillars-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  gap: 14px;
+}
+
+.work-hero-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.work-hero-actions .btn {
+  flex: 1 1 auto;
+  min-height: 42px;
+}
+
+.pricing-search-wrap {
+  flex: 1 1 min(100%, 300px);
+  max-width: 360px;
+}
+
+.pricing-search-wrap .search-input {
+  width: 100%;
+}
+
+.pricing-card {
+  container-type: inline-size;
+  container-name: pricing;
+}
+
+/* Morph table seamlessly into touch cards when the pricing card itself is narrow */
+@container pricing (max-width: 680px) {
+  .pricing-search-wrap {
+    max-width: 100%;
+  }
+
+  .table-responsive {
+    border: none;
+    background: transparent;
+    overflow: visible;
+  }
+
+  .price-table,
+  .price-table tbody,
+  .price-table tr,
+  .price-table td {
+    display: block;
+    width: 100%;
+  }
+
+  .price-table thead {
+    display: none;
+  }
+
+  .price-table tbody {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .price-table tbody tr {
+    background: var(--bg-elevated);
+    border: 1px solid var(--border-color);
+    border-radius: 14px;
+    padding: 12px 14px;
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 6px 10px;
+    align-items: center;
+  }
+
+  .price-table td {
+    padding: 0;
+    border: none;
+    text-align: left !important;
+  }
+
+  .price-table td:nth-child(1) {
+    display: none;
+  }
+
+  .price-table td:nth-child(2) {
+    grid-column: 1 / -1;
+    font-size: 0.95rem;
+  }
+
+  .price-table td:nth-child(3) {
+    grid-column: 1 / 2;
+    font-size: 0.82rem;
+    color: var(--text-secondary);
+  }
+
+  .price-table td:nth-child(3)::before {
+    content: "Quy cách: ";
+    color: var(--text-muted);
+  }
+
+  .price-table td:nth-child(4) {
+    grid-column: 1 / 2;
+  }
+
+  .price-table td:nth-child(4) .price-badge {
+    font-size: 0.98rem;
+  }
+
+  .price-table td:nth-child(5) {
+    grid-column: 2 / 3;
+    grid-row: 2 / 4;
+    text-align: right !important;
+  }
+}
+
+/* =========================================================
+   TAB 03 — FLUID MINI GAMES (SQUARE BOARDS & EVEN CONTROLS)
+   ========================================================= */
+.minigame-shell {
+  padding: var(--card-pad);
+}
+
+.game-controls-left,
+.game-controls-right {
+  flex: 1 1 auto;
+}
+
+.game-select {
+  min-height: 38px;
+  flex: 0 1 auto;
+}
+
+@media (max-width: 600px) {
+  .game-controls-left .game-select {
+    flex: 1 1 140px;
+  }
+}
+
+.caro-board {
+  display: grid;
+  width: min(100%, 510px);
+  aspect-ratio: 1 / 1;
+  grid-template-columns: repeat(15, minmax(0, 1fr));
+  grid-template-rows: repeat(15, minmax(0, 1fr));
+}
+
+.caro-cell {
+  width: 100%;
+  height: 100%;
+  font-size: clamp(0.68rem, 2.2vw, 1rem);
+}
+
+.sudoku-grid {
+  width: min(100%, 405px);
+  aspect-ratio: 1 / 1;
+  grid-template-columns: repeat(9, minmax(0, 1fr));
+  grid-template-rows: repeat(9, minmax(0, 1fr));
+}
+
+.sudoku-cell {
+  width: 100%;
+  height: 100%;
+  font-size: clamp(0.9rem, 3vw, 1.2rem);
+}
+
+/* =========================================================
+   TAB 04 — SECOND BRAIN FLUID GRID & CHAT ALIGNMENT
+   ========================================================= */
+.sb-tab-header-card {
+  border-radius: var(--radius-lg);
+  padding: var(--card-pad);
+  margin-bottom: var(--section-gap);
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+
+.sb-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 480px), 1fr));
+  gap: var(--section-gap);
+  align-items: start;
+}
+
+.sb-panel {
+  padding: var(--card-pad);
+  border-radius: var(--radius-lg);
+}
+
+.sb-panel .chat-input-bar {
+  align-items: stretch;
+}
+
+.sb-panel .chat-input-bar .chat-input {
+  min-height: 46px;
+  height: 46px;
+}
+
+.sb-panel .chat-input-bar .btn {
+  min-height: 46px;
+  white-space: nowrap;
+}
+
+/* =========================================================
+   TAB 05 — TOOLS FLUID HEADERS, SEARCH & SAFE BADGE WRAPPING
+   ========================================================= */
+.tools-shell {
+  padding: var(--card-pad);
+  container-type: inline-size;
+  container-name: tools-shell;
+}
+
+.tools-search-box {
+  flex: 1 1 min(100%, 360px);
+  max-width: 460px;
+  min-width: 0;
+}
+
+.tools-search-box .search-input {
+  width: 100%;
+}
+
+.tool-card-head {
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
+
+.tool-badge {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.tool-card-head .ai-sync-tag {
+  white-space: normal;
+  word-break: break-word;
+  max-width: 100%;
+  line-height: 1.35;
+}
+
+@container tools-shell (max-width: 720px) {
+  .tools-search-box {
+    max-width: 100%;
+  }
+
+  .unit-hero-box,
+  .tool-row-2,
+  .tool-row-3 {
+    grid-template-columns: 1fr;
+  }
+
+  .drive-copy-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* Error fallback state padding */
+.section-error-card {
+  padding: var(--card-pad);
+  border-radius: var(--radius-lg);
+}

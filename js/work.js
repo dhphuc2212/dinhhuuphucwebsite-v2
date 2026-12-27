@@ -22,8 +22,8 @@ window.initWorkSection = function () {
         <tr>
           <td>${index + 1}</td>
           <td><strong>${esc(item.name)}</strong></td>
-          <td class="text-center">${esc(item.weight)}</td>
-          <td class="text-right"><span class="price-badge">${esc(item.price)}</span></td>
+          <td class="text-center">${esc(item.weight)} kg</td>
+          <td class="text-right"><span class="price-badge">${esc(item.price)} đ</span></td>
           <td class="text-right">
             <a href="https://zalo.me/0983533945" target="_blank" rel="noopener noreferrer" class="btn btn-outline btn-sm hover-arrow">
               <span>Đặt qua Zalo</span>
