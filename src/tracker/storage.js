@@ -74,6 +74,37 @@ export function normalizeTrackerItem(raw = {}, existing = null) {
       ? String(raw.id)
       : `trk_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`);
 
+  const rawLineItems = raw.lineItems !== undefined ? raw.lineItems : existing?.lineItems;
+  const lineItems = Array.isArray(rawLineItems)
+    ? rawLineItems
+        .filter((r) => r && typeof r === "object")
+        .slice(0, 100)
+        .map((r) => {
+          const qty = Number(r.quantity);
+          const up = r.unitPrice === null || r.unitPrice === undefined || r.unitPrice === "" ? null : Number(r.unitPrice);
+          const lt = r.lineTotal === null || r.lineTotal === undefined || r.lineTotal === "" ? null : Number(r.lineTotal);
+          return {
+            sku: String(r.sku || "").trim().slice(0, 64),
+            ean: String(r.ean || "").trim().slice(0, 40),
+            productName: String(r.productName || "").trim().slice(0, 220),
+            quantity: Number.isFinite(qty) && qty >= 0 ? Math.round(qty * 1000) / 1000 : 0,
+            unit: String(r.unit || "").trim().slice(0, 24),
+            unitPrice: Number.isFinite(up) && up >= 0 ? Math.round(up * 100) / 100 : null,
+            lineTotal: Number.isFinite(lt) && lt >= 0 ? Math.round(lt * 100) / 100 : null
+          };
+        })
+        .filter((r) => r.productName || r.sku)
+    : [];
+
+  const deliveryLocation = String(raw.deliveryLocation ?? existing?.deliveryLocation ?? "").trim().slice(0, 260);
+  const rawCartons = raw.totalCartons !== undefined ? raw.totalCartons : existing?.totalCartons;
+  const parsedCartons = rawCartons === null || rawCartons === undefined || rawCartons === "" ? null : Number(rawCartons);
+  const totalCartons = Number.isFinite(parsedCartons) && parsedCartons >= 0 ? parsedCartons : null;
+
+  const rawTotalQty = raw.totalQuantity !== undefined ? raw.totalQuantity : existing?.totalQuantity;
+  const parsedTotalQty = rawTotalQty === null || rawTotalQty === undefined || rawTotalQty === "" ? null : Number(rawTotalQty);
+  const totalQuantity = Number.isFinite(parsedTotalQty) && parsedTotalQty >= 0 ? parsedTotalQty : null;
+
   return {
     id,
     kind,
@@ -87,7 +118,11 @@ export function normalizeTrackerItem(raw = {}, existing = null) {
     remindDaysBefore,
     vendor: String(raw.vendor ?? existing?.vendor ?? "").trim().slice(0, 140),
     docCode: String(raw.docCode ?? existing?.docCode ?? "").trim().slice(0, 80),
-    notes: String(raw.notes ?? existing?.notes ?? "").trim().slice(0, 2000),
+    deliveryLocation,
+    totalCartons,
+    totalQuantity,
+    lineItems,
+    notes: String(raw.notes ?? existing?.notes ?? "").trim().slice(0, 2400),
     color: String(raw.color ?? existing?.color ?? "").trim().slice(0, 24),
     syncCalendar,
     calendarEventId,

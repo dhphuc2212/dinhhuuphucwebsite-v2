@@ -227,6 +227,11 @@ window.DhpTrackerUI = (function () {
           }
         }
 
+        const hasLineItems = Array.isArray(item.lineItems) && item.lineItems.length > 0;
+        const totalQty =
+          item.totalQuantity ||
+          (hasLineItems ? item.lineItems.reduce((sum, r) => sum + (Number(r.quantity) || 0), 0) : 0);
+
         return `
           <div class="tracker-item-card ${cardUrgencyCls}" data-tracker-id="${esc(item.id)}">
             <div class="tracker-icon-badge" aria-hidden="true">${isDoc ? "📄" : "🔁"}</div>
@@ -245,7 +250,26 @@ window.DhpTrackerUI = (function () {
                 ${syncBadgeHtml}
               </div>
 
-              ${item.notes ? `<div class="tracker-item-notes">${esc(item.notes)}</div>` : ""}
+              ${
+                hasLineItems
+                  ? `
+                    <button type="button" class="tracker-po-toggle-btn" data-po-toggle="${esc(item.id)}" aria-expanded="false">
+                      <span>📦 Chi tiết ${item.lineItems.length} mã hàng${totalQty ? ` • Tổng SL: ${totalQty}` : ""}${item.totalCartons ? ` • ${item.totalCartons} thùng` : ""}</span>
+                      <span class="po-toggle-caret">▾</span>
+                    </button>
+                    <div class="tracker-po-items-box hidden" data-po-box="${esc(item.id)}">
+                      ${renderLineItemsTable(item.lineItems, {
+                        deliveryLocation: item.deliveryLocation,
+                        totalCartons: item.totalCartons,
+                        totalQuantity: totalQty,
+                        currency: item.currency
+                      })}
+                    </div>
+                  `
+                  : item.notes
+                  ? `<div class="tracker-item-notes">${esc(item.notes)}</div>`
+                  : ""
+              }
             </div>
 
             <div class="tracker-item-right">
@@ -273,6 +297,19 @@ window.DhpTrackerUI = (function () {
       })
       .join("");
 
+    container.querySelectorAll("[data-po-toggle]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const id = btn.dataset.poToggle;
+        const box = container.querySelector(`[data-po-box="${CSS.escape(id)}"]`);
+        if (!box) return;
+        const willOpen = box.classList.contains("hidden");
+        box.classList.toggle("hidden", !willOpen);
+        btn.setAttribute("aria-expanded", willOpen ? "true" : "false");
+        const caret = btn.querySelector(".po-toggle-caret");
+        if (caret) caret.textContent = willOpen ? "▴" : "▾";
+      });
+    });
+
     container.querySelectorAll("[data-trk-action]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const action = btn.dataset.trkAction;
@@ -280,6 +317,59 @@ window.DhpTrackerUI = (function () {
         handlers.onAction?.(action, id);
       });
     });
+  }
+
+  function renderLineItemsTable(lineItems = [], meta = {}) {
+    if (!Array.isArray(lineItems) || lineItems.length === 0) return "";
+    const Cal = window.DhpTrackerCalendar;
+    const hasTotalCol = lineItems.some((r) => r.lineTotal !== null && r.lineTotal !== undefined);
+    const totalQty =
+      meta.totalQuantity || lineItems.reduce((sum, r) => sum + (Number(r.quantity) || 0), 0);
+    const statParts = [`${lineItems.length} mã hàng`];
+    if (totalQty > 0) statParts.push(`Tổng SL: ${totalQty}`);
+    if (meta.totalCartons) statParts.push(`${meta.totalCartons} thùng`);
+
+    return `
+      <div class="tracker-po-items-head">
+        <span>📦 Bảng mã hàng &amp; số lượng (${esc(statParts.join(" • "))})</span>
+        ${meta.deliveryLocation ? `<span class="tracker-po-items-meta">📍 ${esc(meta.deliveryLocation)}</span>` : ""}
+      </div>
+      <div class="tracker-po-items-scroll">
+        <table class="tracker-po-items-table">
+          <thead>
+            <tr>
+              <th>Mã hàng</th>
+              <th>Tên hàng hóa</th>
+              <th style="text-align:right;">Số lượng</th>
+              ${hasTotalCol ? `<th style="text-align:right;">Thành tiền</th>` : ""}
+            </tr>
+          </thead>
+          <tbody>
+            ${lineItems
+              .map((r) => {
+                const showEan = r.ean && r.ean !== r.sku;
+                const qtyText = `${r.quantity ?? 0}${r.unit ? ` ${r.unit}` : ""}`;
+                const amtText =
+                  r.lineTotal !== null && r.lineTotal !== undefined
+                    ? Cal.formatAmountShort(r.lineTotal, meta.currency || "VND")
+                    : "—";
+                return `
+                  <tr>
+                    <td>
+                      <span class="tracker-po-sku">${esc(r.sku || "—")}</span>
+                      ${showEan ? `<span class="tracker-po-ean">EAN: ${esc(r.ean)}</span>` : ""}
+                    </td>
+                    <td>${esc(r.productName || "—")}</td>
+                    <td class="tracker-po-qty-cell"><span class="tracker-po-qty-pill">${esc(qtyText)}</span></td>
+                    ${hasTotalCol ? `<td class="tracker-po-amt-cell">${esc(amtText)}</td>` : ""}
+                  </tr>
+                `;
+              })
+              .join("")}
+          </tbody>
+        </table>
+      </div>
+    `;
   }
 
   function openItemModal({ item = null, onSave }) {
@@ -728,9 +818,19 @@ window.DhpTrackerUI = (function () {
                 <input type="number" step="any" class="po-amount" value="${d.amount !== null && d.amount !== undefined ? esc(d.amount) : ""}" />
               </div>
             </div>
+            ${
+              Array.isArray(d.lineItems) && d.lineItems.length > 0
+                ? `<div class="tracker-po-items-box">${renderLineItemsTable(d.lineItems, {
+                    deliveryLocation: d.deliveryLocation,
+                    totalCartons: d.totalCartons,
+                    totalQuantity: d.totalQuantity,
+                    currency: d.currency
+                  })}</div>`
+                : ""
+            }
             <div class="tracker-field">
               <label>Chi tiết hàng hóa / ghi chú</label>
-              <textarea rows="2" class="po-notes">${esc(d.notes || "")}</textarea>
+              <textarea rows="3" class="po-notes">${esc(d.notes || "")}</textarea>
             </div>
           </div>`
           )
@@ -761,6 +861,10 @@ window.DhpTrackerUI = (function () {
             billingCycle: "once",
             cycleInterval: 1,
             remindDaysBefore: 3,
+            deliveryLocation: orig.deliveryLocation || "",
+            totalCartons: orig.totalCartons ?? null,
+            totalQuantity: orig.totalQuantity ?? null,
+            lineItems: Array.isArray(orig.lineItems) ? orig.lineItems : [],
             notes: card.querySelector(".po-notes")?.value.trim() || "",
             syncCalendar: true
           });

@@ -175,13 +175,27 @@ window.DhpTrackerCalendar = (function () {
 
   function buildEventPayload(item) {
     const summary = buildEventSummary(item);
+    const itemsBlock =
+      Array.isArray(item.lineItems) && item.lineItems.length > 0
+        ? [
+            `\nChi tiết đơn hàng (${item.lineItems.length} mã hàng${item.totalQuantity ? ` • Tổng SL: ${item.totalQuantity}` : ""}${item.totalCartons ? ` • ${item.totalCartons} thùng` : ""}):`,
+            ...item.lineItems.slice(0, 25).map((r) => {
+              const code = r.sku ? `[${r.sku}] ` : "";
+              const qty = r.quantity ? ` — SL: ${r.quantity}${r.unit ? ` ${r.unit}` : ""}` : "";
+              return `• ${code}${r.productName}${qty}`;
+            })
+          ].join("\n")
+        : "";
+
     const descLines = [
       item.kind === "document" ? "Loại: Hạn chứng từ / PO" : "Loại: Subscription định kỳ",
       item.docCode ? `Mã chứng từ / PO: ${item.docCode}` : "",
-      item.vendor ? `Đối tác / Nhà cung cấp: ${item.vendor}` : "",
+      item.vendor ? `Đối tác / Khách hàng: ${item.vendor}` : "",
+      item.deliveryLocation ? `Địa điểm giao hàng: ${item.deliveryLocation}` : "",
       item.amount !== null && item.amount !== undefined ? `Giá trị: ${formatAmountShort(item.amount, item.currency)}` : "",
       `Nhắc trước: ${item.remindDaysBefore ?? 3} ngày`,
-      item.notes ? `\nGhi chú:\n${item.notes}` : "",
+      itemsBlock,
+      item.notes && !itemsBlock ? `\nGhi chú:\n${item.notes}` : "",
       "\n— Quản lý đồng bộ 2 chiều từ dinhhuuphuc.com"
     ].filter(Boolean);
 

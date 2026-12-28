@@ -44,19 +44,15 @@ function parseFlexibleAmount(rawAmt) {
   const commaCount = (s.match(/,/g) || []).length;
 
   if (dotCount > 1 && commaCount === 0) {
-    // Vietnamese thousands: "30.014.550"
     s = s.replace(/\./g, "");
   } else if (commaCount > 1 && dotCount === 0) {
-    // English thousands: "30,014,550"
     s = s.replace(/,/g, "");
   } else if (dotCount > 0 && commaCount > 0) {
     const lastDot = s.lastIndexOf(".");
     const lastComma = s.lastIndexOf(",");
     if (lastComma > lastDot) {
-      // "30.014.550,00" -> decimal comma
       s = s.replace(/\./g, "").replace(",", ".");
     } else {
-      // "30,014,550.00" -> decimal dot
       s = s.replace(/,/g, "");
     }
   } else if (commaCount === 1) {
@@ -73,6 +69,68 @@ function parseFlexibleAmount(rawAmt) {
   return Number.isFinite(num) && num >= 0 ? Math.round(num * 100) / 100 : null;
 }
 
+function normalizeLineItems(rawList) {
+  if (!Array.isArray(rawList)) return [];
+  return rawList
+    .filter((row) => row && typeof row === "object")
+    .slice(0, 100)
+    .map((row) => {
+      const sku = String(row.sku || row.productCode || row.code || row.itemCode || "")
+        .trim()
+        .slice(0, 64);
+      const ean = String(row.ean || row.barcode || "").trim().slice(0, 40);
+      const productName = String(row.productName || row.name || row.description || "")
+        .trim()
+        .slice(0, 220);
+      const quantity = parseFlexibleAmount(row.quantity ?? row.qty);
+      const unit = String(row.unit || row.uom || "").trim().slice(0, 24);
+      const unitPrice = parseFlexibleAmount(row.unitPrice ?? row.price);
+      const lineTotal = parseFlexibleAmount(row.lineTotal ?? row.total ?? row.amount);
+      return {
+        sku: sku || ean,
+        ean,
+        productName: productName || sku || "Mặt hàng",
+        quantity: quantity ?? 0,
+        unit,
+        unitPrice,
+        lineTotal
+      };
+    })
+    .filter((row) => row.productName || row.sku);
+}
+
+function buildStructuredNotes(rawNotes, { lineItems = [], deliveryLocation = "", totalCartons = null, totalQuantity = null } = {}) {
+  const existing = String(rawNotes || "").trim();
+  const lines = [];
+  if (deliveryLocation && !existing.toLowerCase().includes(deliveryLocation.toLowerCase().slice(0, 20))) {
+    lines.push(`📍 Giao tại: ${deliveryLocation}`);
+  }
+  const statBits = [];
+  if (lineItems.length > 0) statBits.push(`${lineItems.length} mã hàng`);
+  if (totalCartons) statBits.push(`${totalCartons} thùng`);
+  const computedQty =
+    totalQuantity ||
+    (lineItems.length > 0 ? lineItems.reduce((sum, r) => sum + (Number(r.quantity) || 0), 0) : 0);
+  if (computedQty > 0) statBits.push(`Tổng SL: ${computedQty}`);
+  if (statBits.length > 0) {
+    lines.push(`📦 ${statBits.join(" • ")}`);
+  }
+
+  if (lineItems.length > 0) {
+    for (const r of lineItems.slice(0, 20)) {
+      const codePart = r.sku ? `[${r.sku}] ` : "";
+      const qtyPart = r.quantity ? ` — SL: ${r.quantity}${r.unit ? ` ${r.unit}` : ""}` : "";
+      lines.push(`• ${codePart}${r.productName}${qtyPart}`);
+    }
+    if (lineItems.length > 20) {
+      lines.push(`• ... và ${lineItems.length - 20} mã hàng khác`);
+    }
+    return lines.join("\n").slice(0, 2000);
+  }
+
+  return [existing, ...lines].filter(Boolean).join("\n").slice(0, 2000);
+}
+
 function extractBalancedJson(text = "") {
   const s = String(text || "").trim();
   if (!s) return null;
@@ -87,7 +145,6 @@ function extractBalancedJson(text = "") {
     } catch {}
   }
 
-  // Scan balanced top-level {...} blocks from last to first (prefers final answer over thought text)
   const candidates = [];
   let depth = 0;
   let start = -1;
@@ -146,6 +203,23 @@ function parsePoJson(rawOut = "", todayIso = "") {
           .toUpperCase()
           .replace(/[^A-Z]/g, "")
           .slice(0, 6) || "VND";
+      const lineItems = normalizeLineItems(it.lineItems || it.products || it.orderItems || parsed.lineItems);
+      const deliveryLocation = String(
+        it.deliveryLocation || it.shipTo || parsed.deliveryLocation || ""
+      )
+        .trim()
+        .slice(0, 260);
+      const totalCartons = parseFlexibleAmount(it.totalCartons ?? parsed.totalCartons);
+      const totalQuantity =
+        parseFlexibleAmount(it.totalQuantity ?? parsed.totalQuantity) ??
+        (lineItems.length > 0 ? lineItems.reduce((acc, r) => acc + (Number(r.quantity) || 0), 0) : null);
+
+      const notes = buildStructuredNotes(it.notes || it.summary || "", {
+        lineItems,
+        deliveryLocation,
+        totalCartons,
+        totalQuantity
+      });
 
       return {
         kind: "document",
@@ -158,7 +232,11 @@ function parsePoJson(rawOut = "", todayIso = "") {
         billingCycle: "once",
         cycleInterval: 1,
         remindDaysBefore: 3,
-        notes: String(it.notes || it.summary || "").trim().slice(0, 1200)
+        deliveryLocation,
+        totalCartons,
+        totalQuantity,
+        lineItems,
+        notes
       };
     })
     .filter((it) => it.name && it.dueDate);
@@ -170,7 +248,7 @@ function parsePoJson(rawOut = "", todayIso = "") {
   };
 }
 
-// Deterministic fallback parser for Vietnamese/English PO text when external AI is rate-limited
+// Deterministic fallback parser for Vietnamese/English PO text including tabular product line items
 export function parsePoTextDeterministic(cleanText = "", todayIso = "") {
   const text = String(cleanText || "").trim();
   if (!text) return null;
@@ -197,20 +275,50 @@ export function parsePoTextDeterministic(cleanText = "", todayIso = "") {
   const amount = amtMatch ? parseFlexibleAmount(amtMatch[1]) : null;
 
   const locMatch = text.match(/ĐỊA\s*ĐIỂM\s*GIAO\s*HÀNG[\s\S]{0,160}?Tên\s*:\s*([^\n\r]+)/i);
-  const qtyMatch = text.match(/T[oổ]ng\s*th[uù]ng\s*[:\-]?\s*(\d+)/i);
-  const totalUnitsMatch = text.match(/T[oổ]ng\s*s[oố]\s*l[uượ]ng\s*[:\-]?\s*(\d+)/i);
+  const deliveryLocation = locMatch ? locMatch[1].trim().slice(0, 220) : "";
 
-  const noteParts = [];
-  if (locMatch) noteParts.push(`Giao tại: ${locMatch[1].trim()}`);
-  if (qtyMatch) noteParts.push(`Tổng thùng: ${qtyMatch[1]}`);
-  if (totalUnitsMatch) noteParts.push(`Tổng SL: ${totalUnitsMatch[1]}`);
+  const cartonsMatch = text.match(/T[oổ]ng\s*th[uù]ng\s*[:\-]?\s*(\d+)/i);
+  const totalCartons = cartonsMatch ? Number(cartonsMatch[1]) : null;
+  const totalUnitsMatch = text.match(/T[oổ]ng\s*s[oố]\s*l[uượ]ng\s*[:\-]?\s*(\d+)/i);
+  let totalQuantity = totalUnitsMatch ? Number(totalUnitsMatch[1]) : null;
+
+  // Parse tabular PO rows such as: "1 8936196171564 GAO THOM ONG DU ST25 H.CO 1KG 475627 - 15 55,890.00 838,350 -"
+  const lineItems = [];
+  const rawLines = text.split(/\r?\n/);
+  for (const line of rawLines) {
+    const m = line
+      .trim()
+      .match(/^\d{1,3}\s+(\d{8,14})\s+(.+?)\s+([A-Z0-9_-]{4,20})\s+(?:-|[^\s]+)\s+(\d+(?:[.,]\d+)?)\s+([\d.,]+)\s+([\d.,]+)/i);
+    if (m) {
+      lineItems.push({
+        sku: m[3].trim(),
+        ean: m[1].trim(),
+        productName: m[2].trim(),
+        quantity: parseFlexibleAmount(m[4]) ?? 0,
+        unit: "",
+        unitPrice: parseFlexibleAmount(m[5]),
+        lineTotal: parseFlexibleAmount(m[6])
+      });
+    }
+  }
+
+  if (!totalQuantity && lineItems.length > 0) {
+    totalQuantity = lineItems.reduce((sum, r) => sum + (Number(r.quantity) || 0), 0);
+  }
+
+  const notes = buildStructuredNotes("", {
+    lineItems,
+    deliveryLocation,
+    totalCartons,
+    totalQuantity
+  });
 
   const nameParts = ["Giao hàng PO"];
   if (docCode) nameParts.push(`#${docCode}`);
   if (vendor) nameParts.push(`— ${vendor}`);
 
   return {
-    summary: `Đơn PO ${docCode ? `#${docCode} ` : ""}${vendor ? `của ${vendor} ` : ""}giao ngày ${dueDate.split("-").reverse().join("/")}.`,
+    summary: `Đơn PO ${docCode ? `#${docCode} ` : ""}${vendor ? `của ${vendor} ` : ""}gồm ${lineItems.length || "?"} mã hàng${totalQuantity ? ` (tổng SL: ${totalQuantity})` : ""}, giao ngày ${dueDate.split("-").reverse().join("/")}.`,
     items: [
       {
         kind: "document",
@@ -223,7 +331,11 @@ export function parsePoTextDeterministic(cleanText = "", todayIso = "") {
         billingCycle: "once",
         cycleInterval: 1,
         remindDaysBefore: 3,
-        notes: noteParts.join(" • ")
+        deliveryLocation,
+        totalCartons,
+        totalQuantity,
+        lineItems,
+        notes
       }
     ]
   };
@@ -287,28 +399,43 @@ export async function parsePurchaseOrderWithAI({ text = "", media = null, todayI
     `Hôm nay là ngày: ${effectiveToday} (múi giờ Việt Nam UTC+7).`,
     "Bạn là trợ lý nghiệp vụ đọc đơn đặt hàng (PO — Purchase Order), hợp đồng và chứng từ giao hàng.",
     cleanText ? `NỘI DUNG PO / CHỨNG TỪ:\n"""\n${cleanText}\n"""` : "",
-    "Hãy phân tích kỹ PO trên và trích xuất ĐÚNG hạn giao hàng (hoặc các mốc hạn giao hàng nếu PO chia nhiều đợt).",
+    "Hãy phân tích KỸ đơn PO trên: trích xuất ĐÚNG hạn giao hàng VÀ danh sách chi tiết TỪNG MÃ HÀNG hóa (mã sản phẩm/SKU, mã vạch EAN nếu có, tên hàng hóa, số lượng, đơn vị, đơn giá, thành tiền), địa điểm giao hàng và tổng thùng/tổng số lượng.",
     "Trả về ĐÚNG 1 đối tượng JSON hợp lệ (KHÔNG bọc markdown ```json):",
     `{
-  "summary": "Tóm tắt 1-2 câu về đơn PO này (mã PO, khách hàng/đối tác, tổng quan mặt hàng, hạn giao).",
+  "summary": "Tóm tắt 1-2 câu về đơn PO này (mã PO, khách hàng, số mã hàng, tổng số lượng, hạn giao).",
   "items": [
     {
       "name": "Tên ngắn gọn dễ nhớ (VD: Giao hàng PO #90071.71639626 — MM Mega Market VN)",
-      "docCode": "Số thứ tự đơn đặt hàng / Mã PO (không có để rỗng)",
-      "vendor": "Tên NGƯỜI MUA / KHÁCH HÀNG đặt hàng (hoặc đối tác chính trên PO)",
+      "docCode": "Số thứ tự đơn đặt hàng / Mã PO",
+      "vendor": "Tên NGƯỜI MUA / KHÁCH HÀNG đặt hàng",
       "dueDate": "YYYY-MM-DD (ngày GIAO HÀNG / HẠN GIAO HÀNG, KHÔNG lấy Ngày đặt hàng)",
       "amount": 30014550,
       "currency": "VND",
       "remindDaysBefore": 3,
-      "notes": "Địa điểm giao hàng, tổng số thùng/số lượng và các mặt hàng chính"
+      "deliveryLocation": "Tên kho & địa điểm giao hàng (nếu có)",
+      "totalCartons": 24,
+      "totalQuantity": 140,
+      "lineItems": [
+        {
+          "sku": "Mã sản phẩm / Mã hàng (VD: 475627)",
+          "ean": "Mã vạch EAN nếu có (VD: 8936196171564)",
+          "productName": "Tên hàng hóa đầy đủ",
+          "quantity": 15,
+          "unit": "Đơn vị tính nếu có (thùng/gói/kg... không có để rỗng)",
+          "unitPrice": 55890,
+          "lineTotal": 838350
+        }
+      ],
+      "notes": "Ghi chú ngắn về giao hàng và lưu ý đặc biệt"
     }
   ]
 }`,
     "QUY TẮC BẮT BUỘC:",
     "1. Luôn chọn NGÀY GIAO HÀNG / Giao hàng ngày / Delivery Date làm dueDate (KHÔNG lấy Ngày đặt hàng / Order Date). Chuyển sang chuẩn YYYY-MM-DD (ví dụ 02.01.2027 -> 2027-01-02).",
-    "2. Mặc định remindDaysBefore = 3 (nhắc trước 3 ngày trước khi hết hạn giao hàng).",
-    "3. amount phải là số nguyên hoặc số thập phân thuần (VD: 30014550, không kèm dấu phẩy/chữ). Nếu không có giá trị tiền tệ rõ ràng, đặt amount = null và currency = \"VND\".",
-    "4. Không bịa thông tin không có trong tài liệu."
+    "2. Trích xuất ĐẦY ĐỦ tất cả các dòng hàng trong bảng vào mảng lineItems — không bỏ sót bất kỳ mã hàng hay số lượng nào.",
+    "3. Mặc định remindDaysBefore = 3.",
+    "4. amount, quantity, unitPrice, lineTotal phải là số thuần (VD: 30014550, không kèm dấu phẩy/chữ). Nếu không có giá trị, đặt null.",
+    "5. Không bịa thông tin không có trong tài liệu."
   ]
     .filter(Boolean)
     .join("\n");
@@ -338,35 +465,31 @@ export async function parsePurchaseOrderWithAI({ text = "", media = null, todayI
   }
 
   if (env?.GEMINI_API_KEY) {
-    // 1) If rich text was already extracted from digital PDF/Excel, run fast text Gemini first
     if (cleanText.length >= 100) {
       const textRes = await callGeminiPo([{ text: promptText }], env.GEMINI_API_KEY, effectiveToday);
       if (textRes) return textRes;
     }
 
-    // 2) Try multimodal (rendered page image / screenshot / PDF)
     if (mediaPart) {
       const multiRes = await callGeminiPo([mediaPart, { text: promptText }], env.GEMINI_API_KEY, effectiveToday);
       if (multiRes) return multiRes;
     }
 
-    // 3) If short cleanText wasn't tried yet, try text-only Gemini
     if (cleanText && cleanText.length < 100) {
       const textRes = await callGeminiPo([{ text: promptText }], env.GEMINI_API_KEY, effectiveToday);
       if (textRes) return textRes;
     }
   }
 
-  // 4) Text fallback via Cloudflare Workers AI when cleanText is available
   if (cleanText && env?.AI) {
     try {
       const aiRes = await env.AI.run(WORKERS_AI_FALLBACK, {
         messages: [
-          { role: "system", content: "Trích xuất mốc hạn giao hàng PO thành ĐÚNG 1 đối tượng JSON hợp lệ, không bọc markdown." },
+          { role: "system", content: "Trích xuất mốc hạn giao hàng PO và đầy đủ bảng mã hàng + số lượng thành ĐÚNG 1 đối tượng JSON hợp lệ, không bọc markdown." },
           { role: "user", content: promptText }
         ],
         temperature: 0.1,
-        max_tokens: 1800
+        max_tokens: 2400
       });
       const rawOut = typeof aiRes?.response === "string" ? aiRes.response : JSON.stringify(aiRes || "");
       const parsed = parsePoJson(rawOut, effectiveToday);
@@ -376,7 +499,6 @@ export async function parsePurchaseOrderWithAI({ text = "", media = null, todayI
     } catch {}
   }
 
-  // 5) Deterministic PO parser fallback on extracted text
   if (cleanText) {
     const det = parsePoTextDeterministic(cleanText, effectiveToday);
     if (det && det.items.length > 0) {
