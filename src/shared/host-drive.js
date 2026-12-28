@@ -174,35 +174,269 @@ export async function hostDriveFetch(url, options = {}, env = {}) {
   return res;
 }
 
-async function findOrCreateChildFolder(parentId, folderName, env) {
+const inFlightFolders = new Map();
+
+async function listMatchingChildFolders(parentId, folderName, env) {
   const safeName = sanitizeSegment(folderName);
   const q = encodeURIComponent(
     `name = '${escapeDriveQ(safeName)}' and mimeType = '${FOLDER_MIME}' and '${escapeDriveQ(parentId)}' in parents and trashed = false`
   );
-  const listUrl = `https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name)&pageSize=5&supportsAllDrives=true&includeItemsFromAllDrives=true`;
+  const listUrl = `https://www.googleapis.com/drive/v3/files?q=${q}&orderBy=createdTime%20asc&fields=files(id,name,createdTime)&pageSize=20&supportsAllDrives=true&includeItemsFromAllDrives=true`;
   const listRes = await hostDriveFetch(listUrl, { method: "GET" }, env);
-  if (!listRes.ok) return "";
+  if (!listRes.ok) return null;
   const listData = await listRes.json();
-  if (Array.isArray(listData.files) && listData.files[0]?.id) {
-    return listData.files[0].id;
+  const files = Array.isArray(listData.files) ? listData.files.filter((f) => f && f.id) : [];
+  files.sort((a, b) => {
+    const tCmp = String(a.createdTime || "").localeCompare(String(b.createdTime || ""));
+    if (tCmp !== 0) return tCmp;
+    return String(a.id).localeCompare(String(b.id));
+  });
+  return files;
+}
+
+async function listFolderChildren(folderId, env) {
+  const q = encodeURIComponent(`'${escapeDriveQ(folderId)}' in parents and trashed = false`);
+  const url = `https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name,mimeType)&pageSize=100&supportsAllDrives=true&includeItemsFromAllDrives=true`;
+  const res = await hostDriveFetch(url, { method: "GET" }, env);
+  if (!res.ok) return [];
+  const data = await res.json();
+  return Array.isArray(data.files) ? data.files.filter((f) => f && f.id) : [];
+}
+
+async function moveDriveItemToParent(itemId, fromParentId, toParentId, env) {
+  const url = `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(
+    itemId
+  )}?addParents=${encodeURIComponent(toParentId)}&removeParents=${encodeURIComponent(
+    fromParentId
+  )}&supportsAllDrives=true&fields=id,parents`;
+  const res = await hostDriveFetch(url, { method: "PATCH" }, env);
+  return Boolean(res.ok);
+}
+
+async function mergeFoldersIntoCanonical(canonicalId, duplicateIds = [], env = {}, depth = 0) {
+  let mergedCount = 0;
+  if (!canonicalId || !Array.isArray(duplicateIds) || duplicateIds.length === 0 || depth > 5) {
+    return mergedCount;
   }
 
-  const createRes = await hostDriveFetch(
-    "https://www.googleapis.com/drive/v3/files?fields=id,name&supportsAllDrives=true",
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        name: safeName,
-        mimeType: FOLDER_MIME,
-        parents: [parentId]
-      })
-    },
-    env
-  );
-  if (!createRes.ok) return "";
-  const created = await createRes.json();
-  return created?.id || "";
+  for (const dupId of duplicateIds) {
+    if (!dupId || dupId === canonicalId) continue;
+    try {
+      const children = await listFolderChildren(dupId, env);
+      let allMoved = true;
+
+      for (const child of children) {
+        if (child.mimeType === FOLDER_MIME && depth < 5) {
+          const existingMatches = await listMatchingChildFolders(canonicalId, child.name, env);
+          if (existingMatches && existingMatches.length > 0) {
+            const targetSubId = existingMatches[0].id;
+            const extraSubs = existingMatches.slice(1).map((f) => f.id);
+            await mergeFoldersIntoCanonical(targetSubId, [...extraSubs, child.id], env, depth + 1);
+            continue;
+          }
+        }
+        const moved = await moveDriveItemToParent(child.id, dupId, canonicalId, env);
+        if (!moved) allMoved = false;
+      }
+
+      if (allMoved) {
+        const remaining = await listFolderChildren(dupId, env);
+        if (remaining.length === 0) {
+          const delRes = await hostDriveFetch(
+            `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(dupId)}?supportsAllDrives=true`,
+            { method: "DELETE" },
+            env
+          );
+          if (delRes.ok || delRes.status === 204 || delRes.status === 404) {
+            mergedCount++;
+          }
+        }
+      }
+    } catch {}
+  }
+
+  return mergedCount;
+}
+
+export async function cleanupDuplicateHostFolders(env) {
+  const vault = await getHostVaultConfig(env);
+  if (!vault.configured) {
+    return { ok: false, mergedCount: 0, canonicalUsersId: "" };
+  }
+  const rootId = vault.rootFolderId || DEFAULT_HOST_ROOT_FOLDER_ID;
+  const usersMatches = await listMatchingChildFolders(rootId, "users", env);
+  if (!usersMatches || usersMatches.length === 0) {
+    return { ok: true, mergedCount: 0, canonicalUsersId: "" };
+  }
+
+  const canonicalUsersId = usersMatches[0].id;
+  let mergedCount = 0;
+
+  if (usersMatches.length > 1) {
+    mergedCount += await mergeFoldersIntoCanonical(
+      canonicalUsersId,
+      usersMatches.slice(1).map((f) => f.id),
+      env,
+      0
+    );
+  }
+
+  // Also deduplicate any duplicate <email> folders directly inside canonical users/
+  const emailChildren = await listFolderChildren(canonicalUsersId, env);
+  const byEmailName = new Map();
+  for (const ch of emailChildren) {
+    if (ch.mimeType !== FOLDER_MIME) continue;
+    const key = String(ch.name || "").toLowerCase().trim();
+    if (!key) continue;
+    if (!byEmailName.has(key)) byEmailName.set(key, []);
+    byEmailName.get(key).push(ch);
+  }
+
+  for (const [emailName, group] of byEmailName.entries()) {
+    const canonicalEmailId = group[0].id;
+    if (group.length > 1) {
+      mergedCount += await mergeFoldersIntoCanonical(
+        canonicalEmailId,
+        group.slice(1).map((f) => f.id),
+        env,
+        1
+      );
+    }
+    if (env?.AUTH_SESSIONS) {
+      try {
+        await env.AUTH_SESSIONS.put(`host_folder:${rootId}:users/${emailName}`, canonicalEmailId);
+        // Also refresh feature subfolder caches (quickdrop, ai-chat, second-brain, tracker)
+        const subChildren = await listFolderChildren(canonicalEmailId, env);
+        for (const sub of subChildren) {
+          if (sub.mimeType !== FOLDER_MIME) continue;
+          const subName = sanitizeSegment(sub.name || "");
+          if (subName) {
+            await env.AUTH_SESSIONS.put(`host_folder:${rootId}:users/${emailName}/${subName}`, sub.id);
+          }
+        }
+      } catch {}
+    }
+  }
+
+  if (env?.AUTH_SESSIONS) {
+    try {
+      await env.AUTH_SESSIONS.put(`host_folder:${rootId}:users`, canonicalUsersId);
+      await env.AUTH_SESSIONS.put(`host_folder:${rootId}:dedup_v1`, "1");
+    } catch {}
+  }
+
+  return { ok: true, mergedCount, canonicalUsersId };
+}
+
+async function findChildFolderReadOnly(parentId, folderName, env) {
+  const files = await listMatchingChildFolders(parentId, folderName, env);
+  if (!files || files.length === 0) return "";
+  return files[0].id;
+}
+
+async function findOrCreateChildFolder(parentId, folderName, env) {
+  const safeName = sanitizeSegment(folderName);
+  const lockKey = `${parentId}::${safeName}`;
+  if (inFlightFolders.has(lockKey)) {
+    return inFlightFolders.get(lockKey);
+  }
+
+  const task = (async () => {
+    const existing = await listMatchingChildFolders(parentId, safeName, env);
+    if (existing === null) return "";
+    if (existing.length >= 1) {
+      const canonicalId = existing[0].id;
+      if (existing.length > 1) {
+        await mergeFoldersIntoCanonical(
+          canonicalId,
+          existing.slice(1).map((f) => f.id),
+          env,
+          0
+        );
+      }
+      return canonicalId;
+    }
+
+    const createRes = await hostDriveFetch(
+      "https://www.googleapis.com/drive/v3/files?fields=id,name,createdTime&supportsAllDrives=true",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: safeName,
+          mimeType: FOLDER_MIME,
+          parents: [parentId]
+        })
+      },
+      env
+    );
+    if (!createRes.ok) return "";
+    const created = await createRes.json();
+    const createdId = created?.id || "";
+    if (!createdId) return "";
+
+    // Post-create race reconciliation across distributed isolates:
+    // If another isolate created the same folder simultaneously, converge on the oldest canonical folder and merge/delete duplicates.
+    const after = await listMatchingChildFolders(parentId, safeName, env);
+    if (after && after.length > 1) {
+      const canonicalId = after[0].id;
+      await mergeFoldersIntoCanonical(
+        canonicalId,
+        after.slice(1).map((f) => f.id),
+        env,
+        0
+      );
+      return canonicalId;
+    }
+
+    return createdId;
+  })().finally(() => {
+    inFlightFolders.delete(lockKey);
+  });
+
+  inFlightFolders.set(lockKey, task);
+  return task;
+}
+
+export async function findHostFolderPath(segments = [], env = {}) {
+  const vault = await getHostVaultConfig(env);
+  if (!vault.configured) return "";
+
+  const cleanSegs = segments.map(sanitizeSegment).filter(Boolean);
+  const rootId = vault.rootFolderId || DEFAULT_HOST_ROOT_FOLDER_ID;
+  const cacheKey = `host_folder:${rootId}:${cleanSegs.join("/")}`;
+
+  if (env?.AUTH_SESSIONS) {
+    try {
+      const cached = await env.AUTH_SESSIONS.get(cacheKey);
+      if (cached) return cached;
+    } catch {}
+  }
+
+  let parentId = rootId;
+  let runningPath = "";
+  for (const seg of cleanSegs) {
+    runningPath = runningPath ? `${runningPath}/${seg}` : seg;
+    const stepKey = `host_folder:${rootId}:${runningPath}`;
+    let stepId = "";
+    if (env?.AUTH_SESSIONS) {
+      try {
+        stepId = (await env.AUTH_SESSIONS.get(stepKey)) || "";
+      } catch {}
+    }
+    if (!stepId) {
+      stepId = await findChildFolderReadOnly(parentId, seg, env);
+      if (!stepId) return "";
+      if (env?.AUTH_SESSIONS) {
+        try {
+          await env.AUTH_SESSIONS.put(stepKey, stepId);
+        } catch {}
+      }
+    }
+    parentId = stepId;
+  }
+
+  return parentId;
 }
 
 export async function ensureHostFolderPath(segments = [], env = {}, bypassCache = false) {
@@ -211,6 +445,17 @@ export async function ensureHostFolderPath(segments = [], env = {}, bypassCache 
 
   const cleanSegs = segments.map(sanitizeSegment).filter(Boolean);
   const rootId = vault.rootFolderId || DEFAULT_HOST_ROOT_FOLDER_ID;
+
+  // One-time self-healing cleanup to merge any legacy duplicate `users` folders automatically
+  if (env?.AUTH_SESSIONS && cleanSegs[0] === "users") {
+    try {
+      const dedupDone = await env.AUTH_SESSIONS.get(`host_folder:${rootId}:dedup_v1`);
+      if (!dedupDone) {
+        await cleanupDuplicateHostFolders(env);
+      }
+    } catch {}
+  }
+
   const cacheKey = `host_folder:${rootId}:${cleanSegs.join("/")}`;
 
   if (!bypassCache && env?.AUTH_SESSIONS) {
@@ -367,7 +612,7 @@ export async function readUserJsonFromHostDrive(email, subFolder, fileName, env)
   } catch {}
 
   if (!fileId) {
-    const folderId = await ensureHostFolderPath(["users", cleanEmail, subFolder], env, false);
+    const folderId = await findHostFolderPath(["users", cleanEmail, subFolder], env);
     if (!folderId) return null;
     const q = encodeURIComponent(
       `name = '${escapeDriveQ(fileName)}' and '${escapeDriveQ(folderId)}' in parents and trashed = false`
@@ -577,7 +822,7 @@ export function scheduleBackground(ctx, promise) {
 }
 
 export async function handleAdminHostDriveRoutes(pathname, request, env) {
-  if (pathname !== "/api/admin/host-drive") return null;
+  if (pathname !== "/api/admin/host-drive" && pathname !== "/api/admin/host-drive/cleanup") return null;
   if (request.method === "OPTIONS") return corsPreflight();
 
   const email = await resolveUserEmail(request, env);
@@ -585,8 +830,23 @@ export async function handleAdminHostDriveRoutes(pathname, request, env) {
     return jsonRes({ ok: false, error: "Chỉ tài khoản quản trị mới có quyền truy cập cấu hình này." }, 403);
   }
 
+  if (pathname === "/api/admin/host-drive/cleanup" && request.method === "POST") {
+    try {
+      const result = await cleanupDuplicateHostFolders(env);
+      return jsonRes(result, 200);
+    } catch {
+      return jsonRes({ ok: false, error: "Không thể gộp thư mục trùng lúc này." }, 500);
+    }
+  }
+
   if (request.method === "GET") {
     const status = await verifyHostDriveFolderAccess(env);
+    if (status.connected) {
+      const cleaned = await cleanupDuplicateHostFolders(env).catch(() => ({ mergedCount: 0 }));
+      if (cleaned?.mergedCount > 0) {
+        status.mergedDuplicates = cleaned.mergedCount;
+      }
+    }
     return jsonRes(status, 200);
   }
 

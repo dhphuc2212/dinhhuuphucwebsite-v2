@@ -46,8 +46,9 @@ window.DhpAccountUI = (function () {
           </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
             <button type="button" id="adminConnectHostDriveBtn" class="btn btn-primary btn-sm">🔑 Kết nối / Làm mới Kho Drive chủ</button>
-            <span style="font-size:0.74rem;color:var(--text-muted);">Lưu tự động QuickDrop, Second Brain, AI Chat &amp; Tracker không giới hạn.</span>
+            <button type="button" id="adminCleanupHostFoldersBtn" class="btn btn-outline btn-sm">🧹 Gộp thư mục trùng</button>
           </div>
+          <div style="font-size:0.74rem;color:var(--text-muted);">Cấu trúc: <code>users/&lt;email&gt;/{quickdrop, ai-chat, second-brain, tracker}</code> — không giới hạn dung lượng.</div>
         </div>
       `
       : "";
@@ -138,6 +139,7 @@ window.DhpAccountUI = (function () {
       const folderLink = modal.querySelector("#adminHostDriveLink");
       const saveFolderBtn = modal.querySelector("#adminSaveHostFolderBtn");
       const connectBtn = modal.querySelector("#adminConnectHostDriveBtn");
+      const cleanupBtn = modal.querySelector("#adminCleanupHostFoldersBtn");
 
       const renderHostStatus = (st) => {
         if (!statusEl) return;
@@ -146,9 +148,10 @@ window.DhpAccountUI = (function () {
           if (folderLink) folderLink.href = st.folderUrl;
         }
         if (st?.connected) {
+          const mergedNote = st.mergedDuplicates ? ` • Đã tự gộp ${st.mergedDuplicates} thư mục trùng` : "";
           statusEl.innerHTML = `<span style="color:#10b981;font-weight:700;">✅ Đã kết nối</span> • Tài khoản kho: <strong>${H.escapeHtml(
             st.hostEmail || userEmail
-          )}</strong> • Thư mục: <strong>${H.escapeHtml(st.folderName || st.rootFolderId)}</strong>`;
+          )}</strong> • Thư mục: <strong>${H.escapeHtml(st.folderName || st.rootFolderId)}</strong>${H.escapeHtml(mergedNote)}`;
         } else {
           statusEl.innerHTML = `<span style="color:#f59e0b;font-weight:700;">⚠️ Chưa kết nối Kho Drive chủ.</span> ${H.escapeHtml(
             st?.error || "Bấm nút Kết nối bên dưới 1 lần duy nhất để kích hoạt."
@@ -191,6 +194,28 @@ window.DhpAccountUI = (function () {
 
       connectBtn?.addEventListener("click", () => {
         Api.connectHostDriveVault?.("quickdrop");
+      });
+
+      cleanupBtn?.addEventListener("click", async () => {
+        cleanupBtn.disabled = true;
+        cleanupBtn.textContent = "Đang gộp...";
+        try {
+          const res = await window.DhpApi.request("/api/admin/host-drive/cleanup", { method: "POST" });
+          if (res?.ok) {
+            notify(
+              res.mergedCount > 0
+                ? `✅ Đã gộp gọn ${res.mergedCount} thư mục trùng vào 1 thư mục users duy nhất!`
+                : "✅ Cấu trúc thư mục users đã gọn, không có thư mục trùng!"
+            );
+          } else {
+            notify(res?.error || "Không thể gộp thư mục lúc này.");
+          }
+        } catch {
+          notify("Lỗi kết nối máy chủ.");
+        } finally {
+          cleanupBtn.disabled = false;
+          cleanupBtn.textContent = "🧹 Gộp thư mục trùng";
+        }
       });
     }
 
