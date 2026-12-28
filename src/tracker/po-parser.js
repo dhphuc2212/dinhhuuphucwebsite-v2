@@ -248,47 +248,80 @@ function parsePoJson(rawOut = "", todayIso = "") {
   };
 }
 
-// Deterministic fallback parser for Vietnamese/English PO text including tabular product line items
+// Deterministic fallback parser for Vietnamese/English PO text including 3-column & tabular product line items
 export function parsePoTextDeterministic(cleanText = "", todayIso = "") {
   const text = String(cleanText || "").trim();
   if (!text) return null;
 
   const dueMatch = text.match(
-    /(?:giao\s*h[aà]ng\s*ng[aà]y|ng[aà]y\s*giao\s*h[aà]ng|h[aạ]n\s*giao\s*h[aà]ng|delivery\s*date|expected\s*delivery|eta)\s*[:\-]?\s*(\d{1,2}[\/\.\-]\d{1,2}[\/\.\-]\d{4}|\d{4}[\/\.\-]\d{1,2}[\/\.\-]\d{1,2})/i
+    /(?:giao\s*h[aà]ng\s*ng[aà]y|ng[aà]y\s*giao\s*h[aà]ng|h[aạ]n\s*giao\s*h[aà]ng|delivery\s*date|expected\s*delivery|eta)\s*[:\-|]*\s*(\d{1,2}[\/\.\-]\d{1,2}[\/\.\-]\d{4}|\d{4}[\/\.\-]\d{1,2}[\/\.\-]\d{1,2})/i
   );
   const dueDate = dueMatch ? normalizeIsoDate(dueMatch[1], "") : "";
   if (!dueDate) return null;
 
   const codeMatch = text.match(
-    /(?:s[oố]\s*th[uứ]\s*t[uự]\s*[đd][oơ]n\s*[đd][aặ]t\s*h[aà]ng|s[oố]\s*[đd][oơ]n\s*[đd][aặ]t\s*h[aà]ng|m[aã]\s*po|s[oố]\s*po|po\s*(?:no|number|#)?)\s*[:\-]?\s*([A-Z0-9][A-Z0-9._\-\/]{2,40})/i
+    /(?:s[oố]\s*th[uứ]\s*t[uự]\s*[đd][oơ]n\s*[đd][aặ]t\s*h[aà]ng|s[oố]\s*[đd][oơ]n\s*[đd][aặ]t\s*h[aà]ng|m[aã]\s*po|s[oố]\s*po|po\s*(?:no|number|#)?)\s*[:\-|]*\s*([A-Z0-9][A-Z0-9._\-\/]{2,40})/i
   );
   const docCode = codeMatch ? codeMatch[1].trim() : "";
 
-  const buyerMatch =
-    text.match(/(?:NGƯỜI\s*MUA|KHÁCH\s*HÀNG|BUYER|CUSTOMER)[\s\S]{0,160}?(?:Tên|Name)\s*:\s*([^\n\r]+)/i) ||
-    text.match(/(?:Khách\s*hàng|Đối\s*tác|Buyer|Customer)\s*:\s*([^\n\r]+)/i);
-  const vendor = buyerMatch ? buyerMatch[1].trim().slice(0, 140) : "";
+  // Cleanly extract Buyer (first Tên:) and Delivery Location (3rd Tên: if side-by-side 3-column PDF row)
+  const cleanField = (s = "") =>
+    String(s || "")
+      .split(/\s*(?:\||Tên\s*:|ILN\s*:|GLN\s*:|Địa\s*chỉ\s*:|Quốc\s*gia\s*:)/i)[0]
+      .trim()
+      .slice(0, 140);
+
+  let vendor = "";
+  let deliveryLocation = "";
+
+  const tenLineMatch = text.match(/^(.*Tên\s*:.*)$/im);
+  if (tenLineMatch) {
+    const tenParts = [];
+    const tenRe = /Tên\s*:\s*([^|\n\r]+?)(?=\s*(?:\||Tên\s*:|ILN\s*:|GLN\s*:|Địa\s*chỉ\s*:|Quốc\s*gia\s*:|$))/gi;
+    let m;
+    while ((m = tenRe.exec(tenLineMatch[1])) !== null) {
+      const val = m[1].trim();
+      if (val) tenParts.push(val);
+    }
+    if (tenParts.length >= 1) vendor = tenParts[0].slice(0, 140);
+    if (tenParts.length >= 3) deliveryLocation = tenParts[2].slice(0, 220);
+  }
+
+  if (!vendor) {
+    const buyerMatch =
+      text.match(/(?:NGƯỜI\s*MUA|KHÁCH\s*HÀNG|BUYER|CUSTOMER)[\s\S]{0,180}?(?:Tên|Name)\s*:\s*([^\n\r]+)/i) ||
+      text.match(/(?:Khách\s*hàng|Đối\s*tác|Buyer|Customer)\s*:\s*([^\n\r]+)/i);
+    if (buyerMatch) vendor = cleanField(buyerMatch[1]);
+  }
+
+  if (!deliveryLocation) {
+    const locMatch = text.match(/ĐỊA\s*ĐIỂM\s*GIAO\s*HÀNG[\s\S]{0,180}?Tên\s*:\s*([^\n\r]+)/i);
+    if (locMatch) deliveryLocation = cleanField(locMatch[1]);
+  }
+
+  // Append continuation line like "Center" right under "South Ambient Distribution" if present
+  if (deliveryLocation && /South Ambient Distribution$/i.test(deliveryLocation) && /\bCenter\b/i.test(text)) {
+    deliveryLocation = `${deliveryLocation} Center`;
+  }
 
   const amtMatch =
-    text.match(/Th[aà]nh\s*ti[eề]n\s*(?:\([^)]*\))?\s*[:\-]?\s*([\d.,]{4,})/i) ||
-    text.match(/(?:T[oổ]ng\s*c[oộ]ng|Total\s*Amount|Grand\s*Total)[\s\S]{0,80}?([\d.,]{5,})/i);
+    text.match(/Th[aà]nh\s*ti[eề]n\s*(?:\([^)]*\))?\s*[:\-|]*\s*([\d.,]{4,})/i) ||
+    text.match(/(?:T[oổ]ng\s*c[oộ]ng|Total\s*Amount|Grand\s*Total)[\s\S]{0,120}?([\d.,]{5,})/i);
   const amount = amtMatch ? parseFlexibleAmount(amtMatch[1]) : null;
 
-  const locMatch = text.match(/ĐỊA\s*ĐIỂM\s*GIAO\s*HÀNG[\s\S]{0,160}?Tên\s*:\s*([^\n\r]+)/i);
-  const deliveryLocation = locMatch ? locMatch[1].trim().slice(0, 220) : "";
-
-  const cartonsMatch = text.match(/T[oổ]ng\s*th[uù]ng\s*[:\-]?\s*(\d+)/i);
+  const cartonsMatch = text.match(/T[oổ]ng\s*th[uù]ng\s*[:\-|]*\s*(\d+)/i);
   const totalCartons = cartonsMatch ? Number(cartonsMatch[1]) : null;
-  const totalUnitsMatch = text.match(/T[oổ]ng\s*s[oố]\s*l[uượ]ng\s*[:\-]?\s*(\d+)/i);
+  const totalUnitsMatch = text.match(/T[oổ]ng\s*s[oố]\s*l[uượ]ng\s*[:\-|]*\s*(\d+)/i);
   let totalQuantity = totalUnitsMatch ? Number(totalUnitsMatch[1]) : null;
 
-  // Parse tabular PO rows such as: "1 8936196171564 GAO THOM ONG DU ST25 H.CO 1KG 475627 - 15 55,890.00 838,350 -"
+  // Parse tabular PO rows whether separated by spaces or " | "
   const lineItems = [];
   const rawLines = text.split(/\r?\n/);
-  for (const line of rawLines) {
-    const m = line
-      .trim()
-      .match(/^\d{1,3}\s+(\d{8,14})\s+(.+?)\s+([A-Z0-9_-]{4,20})\s+(?:-|[^\s]+)\s+(\d+(?:[.,]\d+)?)\s+([\d.,]+)\s+([\d.,]+)/i);
+  for (const rawLine of rawLines) {
+    const line = rawLine.replace(/\s*\|\s*/g, " ").replace(/\s{2,}/g, " ").trim();
+    const m = line.match(
+      /^\d{1,3}\s+(\d{8,14})\s+(.+?)\s+([A-Z0-9_-]{4,20})\s+(?:-|[^\s]+)\s+(\d+(?:[.,]\d+)?)\s+([\d.,]+)\s+([\d.,]+)/i
+    );
     if (m) {
       lineItems.push({
         sku: m[3].trim(),

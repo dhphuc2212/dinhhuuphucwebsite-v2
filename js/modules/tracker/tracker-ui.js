@@ -247,25 +247,13 @@ window.DhpTrackerUI = (function () {
                 <span>🗓️ Hạn: <strong>${esc(Cal.formatDateDmy(nextDue))}</strong></span>
                 <span>🔔 Nhắc trước ${Number(item.remindDaysBefore ?? 3)} ngày</span>
                 ${item.vendor ? `<span>🏢 ${esc(item.vendor)}</span>` : ""}
+                ${hasLineItems ? `<span>📦 <strong>${item.lineItems.length} mã hàng</strong>${totalQty ? ` • Tổng SL: ${totalQty}` : ""}</span>` : ""}
                 ${syncBadgeHtml}
               </div>
 
               ${
-                hasLineItems
-                  ? `
-                    <button type="button" class="tracker-po-toggle-btn" data-po-toggle="${esc(item.id)}" aria-expanded="false">
-                      <span>📦 Chi tiết ${item.lineItems.length} mã hàng${totalQty ? ` • Tổng SL: ${totalQty}` : ""}${item.totalCartons ? ` • ${item.totalCartons} thùng` : ""}</span>
-                      <span class="po-toggle-caret">▾</span>
-                    </button>
-                    <div class="tracker-po-items-box hidden" data-po-box="${esc(item.id)}">
-                      ${renderLineItemsTable(item.lineItems, {
-                        deliveryLocation: item.deliveryLocation,
-                        totalCartons: item.totalCartons,
-                        totalQuantity: totalQty,
-                        currency: item.currency
-                      })}
-                    </div>
-                  `
+                item.deliveryLocation
+                  ? `<div class="tracker-item-notes">📍 Giao tại: ${esc(item.deliveryLocation)}</div>`
                   : item.notes
                   ? `<div class="tracker-item-notes">${esc(item.notes)}</div>`
                   : ""
@@ -277,8 +265,13 @@ window.DhpTrackerUI = (function () {
               <span class="tracker-countdown-pill ${countdownCls}">${esc(countdownText)}</span>
               <div class="tracker-item-actions">
                 ${
+                  isDoc
+                    ? `<button type="button" class="btn btn-primary btn-sm" data-trk-action="detail" data-trk-id="${esc(item.id)}">📦 Chi tiết đơn</button>`
+                    : ""
+                }
+                ${
                   !isArch && item.syncCalendar && (item.calendarSyncStatus === "unlinked" || !item.calendarEventId)
-                    ? `<button type="button" class="btn btn-primary btn-sm" data-trk-action="relink" data-trk-id="${esc(item.id)}">Tạo lại Calendar</button>`
+                    ? `<button type="button" class="btn btn-outline btn-sm" data-trk-action="relink" data-trk-id="${esc(item.id)}">Tạo lại Calendar</button>`
                     : ""
                 }
                 <button type="button" class="btn btn-outline btn-sm" data-trk-action="edit" data-trk-id="${esc(item.id)}">Sửa</button>
@@ -297,19 +290,6 @@ window.DhpTrackerUI = (function () {
       })
       .join("");
 
-    container.querySelectorAll("[data-po-toggle]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const id = btn.dataset.poToggle;
-        const box = container.querySelector(`[data-po-box="${CSS.escape(id)}"]`);
-        if (!box) return;
-        const willOpen = box.classList.contains("hidden");
-        box.classList.toggle("hidden", !willOpen);
-        btn.setAttribute("aria-expanded", willOpen ? "true" : "false");
-        const caret = btn.querySelector(".po-toggle-caret");
-        if (caret) caret.textContent = willOpen ? "▴" : "▾";
-      });
-    });
-
     container.querySelectorAll("[data-trk-action]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const action = btn.dataset.trkAction;
@@ -322,6 +302,7 @@ window.DhpTrackerUI = (function () {
   function renderLineItemsTable(lineItems = [], meta = {}) {
     if (!Array.isArray(lineItems) || lineItems.length === 0) return "";
     const Cal = window.DhpTrackerCalendar;
+    const hasPriceCol = Boolean(meta.showUnitPrice) && lineItems.some((r) => r.unitPrice !== null && r.unitPrice !== undefined);
     const hasTotalCol = lineItems.some((r) => r.lineTotal !== null && r.lineTotal !== undefined);
     const totalQty =
       meta.totalQuantity || lineItems.reduce((sum, r) => sum + (Number(r.quantity) || 0), 0);
@@ -338,29 +319,37 @@ window.DhpTrackerUI = (function () {
         <table class="tracker-po-items-table">
           <thead>
             <tr>
+              <th style="width:34px;">#</th>
               <th>Mã hàng</th>
               <th>Tên hàng hóa</th>
               <th style="text-align:right;">Số lượng</th>
+              ${hasPriceCol ? `<th style="text-align:right;">Đơn giá</th>` : ""}
               ${hasTotalCol ? `<th style="text-align:right;">Thành tiền</th>` : ""}
             </tr>
           </thead>
           <tbody>
             ${lineItems
-              .map((r) => {
+              .map((r, idx) => {
                 const showEan = r.ean && r.ean !== r.sku;
                 const qtyText = `${r.quantity ?? 0}${r.unit ? ` ${r.unit}` : ""}`;
+                const priceText =
+                  r.unitPrice !== null && r.unitPrice !== undefined
+                    ? Cal.formatAmountShort(r.unitPrice, meta.currency || "VND")
+                    : "—";
                 const amtText =
                   r.lineTotal !== null && r.lineTotal !== undefined
                     ? Cal.formatAmountShort(r.lineTotal, meta.currency || "VND")
                     : "—";
                 return `
                   <tr>
+                    <td style="color:var(--text-muted);font-family:'JetBrains Mono',monospace;font-size:0.74rem;">${idx + 1}</td>
                     <td>
                       <span class="tracker-po-sku">${esc(r.sku || "—")}</span>
                       ${showEan ? `<span class="tracker-po-ean">EAN: ${esc(r.ean)}</span>` : ""}
                     </td>
                     <td>${esc(r.productName || "—")}</td>
                     <td class="tracker-po-qty-cell"><span class="tracker-po-qty-pill">${esc(qtyText)}</span></td>
+                    ${hasPriceCol ? `<td class="tracker-po-amt-cell">${esc(priceText)}</td>` : ""}
                     ${hasTotalCol ? `<td class="tracker-po-amt-cell">${esc(amtText)}</td>` : ""}
                   </tr>
                 `;
@@ -630,17 +619,26 @@ window.DhpTrackerUI = (function () {
           if (!str) continue;
           const y = Math.round((item.transform?.[5] || 0) / 3) * 3;
           const x = item.transform?.[4] || 0;
+          const w = Number(item.width) || 0;
           if (!rows.has(y)) rows.set(y, []);
-          rows.get(y).push({ x, str });
+          rows.get(y).push({ x, w, str });
         }
         const sortedY = Array.from(rows.keys()).sort((a, b) => b - a);
-        const lines = sortedY.map((y) =>
-          rows
-            .get(y)
-            .sort((a, b) => a.x - b.x)
-            .map((c) => c.str)
-            .join(" ")
-        );
+        const lines = sortedY.map((y) => {
+          const cols = rows.get(y).sort((a, b) => a.x - b.x);
+          let line = "";
+          for (let ci = 0; ci < cols.length; ci++) {
+            const cur = cols[ci];
+            if (ci === 0) {
+              line = cur.str;
+            } else {
+              const prev = cols[ci - 1];
+              const gap = cur.x - (prev.x + (prev.w || prev.str.length * 4.5));
+              line += gap > 28 ? ` | ${cur.str}` : ` ${cur.str}`;
+            }
+          }
+          return line;
+        });
         const pText = lines.join("\n").trim();
         if (pText) pageTexts.push(pText);
       }
@@ -926,9 +924,336 @@ window.DhpTrackerUI = (function () {
     });
   }
 
+  async function extractPdfSharedForDetail(file) {
+    const pdfjsLib = await (window.DhpToolsShared?.ensurePdfJs?.() || window.DhpToolsShared?.ensurePdfJsLib?.());
+    if (!pdfjsLib) return null;
+    const buf = await file.arrayBuffer();
+    const bytes = new Uint8Array(buf);
+    let doc = null;
+    try {
+      doc = await pdfjsLib.getDocument({ data: bytes.slice(), useSystemFonts: true }).promise;
+    } catch {
+      doc = await pdfjsLib.getDocument({ data: bytes.slice(), disableWorker: true, useSystemFonts: true }).promise;
+    }
+    const maxPages = Math.min(doc.numPages || 1, 5);
+    const pageTexts = [];
+    for (let p = 1; p <= maxPages; p++) {
+      const page = await doc.getPage(p);
+      const tc = await page.getTextContent();
+      const rows = new Map();
+      for (const item of tc.items || []) {
+        const str = String(item.str || "").trim();
+        if (!str) continue;
+        const y = Math.round((item.transform?.[5] || 0) / 3) * 3;
+        const x = item.transform?.[4] || 0;
+        const w = Number(item.width) || 0;
+        if (!rows.has(y)) rows.set(y, []);
+        rows.get(y).push({ x, w, str });
+      }
+      const sortedY = Array.from(rows.keys()).sort((a, b) => b - a);
+      const lines = sortedY.map((y) => {
+        const cols = rows.get(y).sort((a, b) => a.x - b.x);
+        let line = "";
+        for (let ci = 0; ci < cols.length; ci++) {
+          const cur = cols[ci];
+          if (ci === 0) line = cur.str;
+          else {
+            const prev = cols[ci - 1];
+            const gap = cur.x - (prev.x + (prev.w || prev.str.length * 4.5));
+            line += gap > 28 ? ` | ${cur.str}` : ` ${cur.str}`;
+          }
+        }
+        return line;
+      });
+      const pText = lines.join("\n").trim();
+      if (pText) pageTexts.push(pText);
+    }
+    const fullText = pageTexts.join("\n\n").slice(0, 15000).trim();
+    let pageImageB64 = "";
+    try {
+      const page1 = await doc.getPage(1);
+      const baseVp = page1.getViewport({ scale: 1 });
+      const targetScale = Math.min(2, Math.max(1.2, 1300 / Math.max(baseVp.width || 800, 1)));
+      const vp = page1.getViewport({ scale: targetScale });
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.round(vp.width);
+      canvas.height = Math.round(vp.height);
+      const ctx = canvas.getContext("2d");
+      if (ctx) {
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        await page1.render({ canvasContext: ctx, viewport: vp }).promise;
+        const jpegUrl = canvas.toDataURL("image/jpeg", 0.85);
+        pageImageB64 = jpegUrl.includes(",") ? jpegUrl.split(",")[1] : jpegUrl;
+      }
+    } catch {}
+    try {
+      await doc.destroy();
+    } catch {}
+    return { fullText, pageImageB64 };
+  }
+
+  function openOrderDetailModal({ item, onEdit, onUpdateItem, notify }) {
+    if (!item) return;
+    document.getElementById("dhpTrackerOrderDetailModal")?.remove();
+    const Cal = window.DhpTrackerCalendar;
+    let current = item;
+
+    const modal = document.createElement("div");
+    modal.id = "dhpTrackerOrderDetailModal";
+    modal.className = "modal-backdrop";
+    document.body.appendChild(modal);
+
+    const close = () => modal.remove();
+
+    function buildCopyText(it) {
+      const lines = [
+        `📄 ĐƠN HÀNG PO${it.docCode ? ` #${it.docCode}` : ""}`,
+        it.vendor ? `🏢 Khách hàng: ${it.vendor}` : "",
+        `🗓️ Hạn giao hàng: ${Cal.formatDateDmy(it.dueDate)}`,
+        it.deliveryLocation ? `📍 Địa điểm giao: ${it.deliveryLocation}` : "",
+        it.amount !== null && it.amount !== undefined
+          ? `💰 Giá trị: ${Cal.formatAmountShort(it.amount, it.currency)}`
+          : ""
+      ].filter(Boolean);
+
+      if (Array.isArray(it.lineItems) && it.lineItems.length > 0) {
+        const totalQty =
+          it.totalQuantity || it.lineItems.reduce((s, r) => s + (Number(r.quantity) || 0), 0);
+        lines.push(
+          `\n📦 Chi tiết (${it.lineItems.length} mã hàng${totalQty ? ` • Tổng SL: ${totalQty}` : ""}${it.totalCartons ? ` • ${it.totalCartons} thùng` : ""}):`
+        );
+        it.lineItems.forEach((r, idx) => {
+          const code = r.sku ? `[${r.sku}] ` : "";
+          const qty = `${r.quantity ?? 0}${r.unit ? ` ${r.unit}` : ""}`;
+          lines.push(`${idx + 1}. ${code}${r.productName} — SL: ${qty}`);
+        });
+      } else if (it.notes) {
+        lines.push(`\n📝 Ghi chú:\n${it.notes}`);
+      }
+      return lines.join("\n");
+    }
+
+    function renderDetail() {
+      const it = current;
+      const todayIso = Cal.getTodayIsoLocal();
+      const daysLeft = Cal.diffDays(todayIso, it.dueDate);
+      const dueBadge =
+        daysLeft < 0
+          ? `Quá hạn ${Math.abs(daysLeft)} ngày`
+          : daysLeft === 0
+          ? "Hôm nay"
+          : daysLeft === 1
+          ? "Ngày mai"
+          : `Còn ${daysLeft} ngày`;
+
+      const hasItems = Array.isArray(it.lineItems) && it.lineItems.length > 0;
+      const totalQty =
+        it.totalQuantity || (hasItems ? it.lineItems.reduce((sum, r) => sum + (Number(r.quantity) || 0), 0) : 0);
+      const priceText = Cal.formatAmountShort(it.amount, it.currency) || "—";
+
+      modal.innerHTML = `
+        <div class="modal-card tracker-modal-card" style="max-width:740px;" role="dialog" aria-modal="true">
+          <div class="tracker-modal-head">
+            <span class="modal-badge">📦 CHI TIẾT ĐƠN HÀNG PO</span>
+            <button type="button" id="trkDetCloseTop" class="btn btn-outline btn-sm">✕</button>
+          </div>
+
+          <div class="tracker-form" style="gap:12px;">
+            <h3 style="margin:0;font-size:1.05rem;font-weight:800;color:var(--text-primary);line-height:1.35;">${esc(it.name)}</h3>
+
+            <div class="tracker-detail-kpi-grid">
+              <div class="tracker-detail-kpi">
+                <span class="tracker-detail-kpi-label">Mã đơn PO</span>
+                <span class="tracker-detail-kpi-val">${esc(it.docCode || "—")}</span>
+              </div>
+              <div class="tracker-detail-kpi">
+                <span class="tracker-detail-kpi-label">Hạn giao hàng</span>
+                <span class="tracker-detail-kpi-val">${esc(Cal.formatDateDmy(it.dueDate))} <small style="font-weight:600;color:var(--accent);">(${esc(dueBadge)})</small></span>
+              </div>
+              <div class="tracker-detail-kpi">
+                <span class="tracker-detail-kpi-label">Tổng số lượng</span>
+                <span class="tracker-detail-kpi-val">${
+                  hasItems || totalQty
+                    ? `${totalQty || 0} SP${it.totalCartons ? ` • ${it.totalCartons} thùng` : ""}`
+                    : "—"
+                }</span>
+              </div>
+              <div class="tracker-detail-kpi">
+                <span class="tracker-detail-kpi-label">Tổng giá trị</span>
+                <span class="tracker-detail-kpi-val is-accent">${esc(priceText)}</span>
+              </div>
+            </div>
+
+            <div class="tracker-detail-info-strip">
+              ${it.vendor ? `<div>🏢 <strong>Khách hàng / Đối tác:</strong> ${esc(it.vendor)}</div>` : ""}
+              ${it.deliveryLocation ? `<div>📍 <strong>Địa điểm giao hàng:</strong> ${esc(it.deliveryLocation)}</div>` : ""}
+              <div>🔔 <strong>Nhắc lịch Calendar:</strong> Trước ${Number(it.remindDaysBefore ?? 3)} ngày</div>
+            </div>
+
+            ${
+              hasItems
+                ? `<div class="tracker-po-items-box" style="margin-top:0;">
+                    ${renderLineItemsTable(it.lineItems, {
+                      deliveryLocation: "",
+                      totalCartons: it.totalCartons,
+                      totalQuantity: totalQty,
+                      currency: it.currency,
+                      showUnitPrice: true
+                    })}
+                  </div>`
+                : `
+                  <div class="tracker-detail-empty-items">
+                    <div><strong>Đơn này chưa có bảng chi tiết từng mã hàng &amp; số lượng.</strong></div>
+                    ${it.notes ? `<div style="white-space:pre-line;color:var(--text-primary);">${esc(it.notes)}</div>` : ""}
+                    <div>Bạn có thể nạp lại file PDF / Ảnh / Excel của đơn PO này để AI tự động điền đầy đủ mã hàng và số lượng vào đây:</div>
+                    <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                      <label class="pdf-file-picker-label" for="trkDetReparseInput">
+                        <span>📎 Chọn file PO để cập nhật mã hàng</span>
+                        <input type="file" id="trkDetReparseInput" class="pdf-file-picker-input" accept="application/pdf,.pdf,image/png,image/jpeg,image/webp,.xlsx,.xls,.csv,.txt" />
+                      </label>
+                    </div>
+                  </div>
+                `
+            }
+
+            <div id="trkDetStatus" class="sb-feedback-box hidden"></div>
+
+            <div class="tracker-modal-footer" style="justify-content:space-between;">
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <button type="button" id="trkDetCopyBtn" class="btn btn-outline btn-sm">📋 Copy đơn hàng</button>
+                ${
+                  hasItems
+                    ? `<label class="pdf-file-picker-label" for="trkDetReparseInput" style="height:34px;font-size:0.8rem;">
+                        <span>🔄 Nạp lại file PO</span>
+                        <input type="file" id="trkDetReparseInput" class="pdf-file-picker-input" accept="application/pdf,.pdf,image/png,image/jpeg,image/webp,.xlsx,.xls,.csv,.txt" />
+                      </label>`
+                    : ""
+                }
+              </div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <button type="button" id="trkDetEditBtn" class="btn btn-outline btn-sm">✏️ Sửa</button>
+                <button type="button" id="trkDetCloseBottom" class="btn btn-primary btn-sm">Đóng</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+
+      modal.querySelector("#trkDetCloseTop")?.addEventListener("click", close);
+      modal.querySelector("#trkDetCloseBottom")?.addEventListener("click", close);
+      modal.querySelector("#trkDetEditBtn")?.addEventListener("click", () => {
+        close();
+        onEdit?.();
+      });
+
+      modal.querySelector("#trkDetCopyBtn")?.addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.writeText(buildCopyText(current));
+          notify?.("📋 Đã sao chép chi tiết đơn hàng (sẵn sàng dán vào Zalo)!");
+        } catch {
+          notify?.("Không sao chép được tự động.");
+        }
+      });
+
+      modal.querySelector("#trkDetReparseInput")?.addEventListener("change", async (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        const stEl = modal.querySelector("#trkDetStatus");
+        const setSt = (msg, cls = "is-info") => {
+          if (!stEl) return;
+          stEl.classList.remove("hidden", "is-info", "is-success", "is-error");
+          stEl.classList.add(cls);
+          stEl.textContent = msg;
+        };
+
+        try {
+          setSt(`Đang đọc lại file "${file.name}" để trích xuất mã hàng & số lượng...`, "is-info");
+          const lower = String(file.name || "").toLowerCase();
+          let text = "";
+          let media = null;
+
+          if (/\.(xlsx|xls)$/i.test(lower)) {
+            const XLSX = await window.DhpToolsShared?.ensureXlsxLib?.();
+            const wb = XLSX.read(await file.arrayBuffer(), { type: "array" });
+            text = wb.SheetNames.slice(0, 3)
+              .map((n) => `[Sheet: ${n}]\n${XLSX.utils.sheet_to_csv(wb.Sheets[n])}`)
+              .join("\n\n")
+              .slice(0, 14000);
+          } else if (/\.(csv|txt)$/i.test(lower)) {
+            text = (await file.text()).slice(0, 14000);
+          } else if (lower.endsWith(".pdf") || /^application\/(x-)?pdf$/i.test(file.type || "")) {
+            const pdfOut = await extractPdfSharedForDetail(file);
+            if (pdfOut) {
+              text = pdfOut.fullText || "";
+              if (pdfOut.pageImageB64) {
+                media = { base64: pdfOut.pageImageB64, mimeType: "image/jpeg", fileName: file.name };
+              }
+            }
+          } else {
+            const dataUrl = await new Promise((resolve) => {
+              const r = new FileReader();
+              r.onload = () => resolve(String(r.result || ""));
+              r.readAsDataURL(file);
+            });
+            media = {
+              base64: dataUrl.includes(",") ? dataUrl.split(",")[1] : dataUrl,
+              mimeType: file.type || "image/png",
+              fileName: file.name
+            };
+          }
+
+          const res = await window.DhpTrackerApi.parsePo({
+            text,
+            media,
+            today: Cal.getTodayIsoLocal()
+          });
+          const parsed = res?.ok && Array.isArray(res.items) ? res.items[0] : null;
+          if (!parsed) {
+            setSt(res?.error || "Chưa trích xuất được chi tiết từ file PO này.", "is-error");
+            return;
+          }
+
+          setSt("Đang lưu chi tiết đơn hàng & cập nhật Google Calendar...", "is-info");
+          const updated = await onUpdateItem?.({
+            kind: "document",
+            name: parsed.name || current.name,
+            docCode: parsed.docCode || current.docCode,
+            vendor: parsed.vendor || current.vendor,
+            dueDate: parsed.dueDate || current.dueDate,
+            amount: parsed.amount !== null && parsed.amount !== undefined ? parsed.amount : current.amount,
+            currency: parsed.currency || current.currency || "VND",
+            billingCycle: "once",
+            cycleInterval: 1,
+            remindDaysBefore: current.remindDaysBefore ?? 3,
+            deliveryLocation: parsed.deliveryLocation || "",
+            totalCartons: parsed.totalCartons ?? null,
+            totalQuantity: parsed.totalQuantity ?? null,
+            lineItems: Array.isArray(parsed.lineItems) ? parsed.lineItems : [],
+            notes: parsed.notes || current.notes,
+            syncCalendar: current.syncCalendar !== false
+          });
+          if (updated) {
+            current = updated;
+            renderDetail();
+          }
+        } catch {
+          setSt("Lỗi khi đọc lại file PO. Bạn thử lại nhé.", "is-error");
+        }
+      });
+    }
+
+    modal.addEventListener("click", (e) => {
+      if (e.target === modal) close();
+    });
+
+    renderDetail();
+  }
+
   return {
     renderList,
     openItemModal,
-    openPoAiModal
+    openPoAiModal,
+    openOrderDetailModal
   };
 })();

@@ -289,6 +289,22 @@ window.DhpTrackerManager = (function () {
     const Api = window.DhpTrackerApi;
     const Cal = window.DhpTrackerCalendar;
 
+    if (action === "detail") {
+      window.DhpTrackerUI.openOrderDetailModal({
+        item,
+        onEdit: () => window.DhpTrackerUI.openItemModal({ item, onSave: saveItem }),
+        onUpdateItem: async (patch) => {
+          const ok = await saveItem(patch, item);
+          if (ok) {
+            return items.find((x) => x.id === item.id) || null;
+          }
+          return null;
+        },
+        notify
+      });
+      return;
+    }
+
     if (action === "edit") {
       window.DhpTrackerUI.openItemModal({ item, onSave: saveItem });
       return;

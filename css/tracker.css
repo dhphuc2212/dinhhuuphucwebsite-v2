@@ -660,6 +660,70 @@ html[data-theme="night"] .tracker-countdown-pill.is-soon {
   white-space: nowrap;
 }
 
+/* PO Order Detail Modal */
+.tracker-detail-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
+  gap: 8px;
+}
+
+.tracker-detail-kpi {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-color);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.tracker-detail-kpi-label {
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--text-muted);
+}
+
+.tracker-detail-kpi-val {
+  font-size: 0.96rem;
+  font-weight: 800;
+  color: var(--text-primary);
+  word-break: break-word;
+}
+
+.tracker-detail-kpi-val.is-accent {
+  color: var(--accent);
+}
+
+.tracker-detail-info-strip {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-color);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 0.84rem;
+  color: var(--text-secondary);
+}
+
+.tracker-detail-info-strip strong {
+  color: var(--text-primary);
+}
+
+.tracker-detail-empty-items {
+  padding: 14px;
+  border-radius: 12px;
+  border: 1px dashed var(--border-hover);
+  background: var(--bg-elevated);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 0.83rem;
+  color: var(--text-secondary);
+}
+
 /* Container-driven responsiveness */
 @container tracker-card (max-width: 700px) {
   .tracker-summary-strip {
