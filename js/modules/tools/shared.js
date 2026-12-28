@@ -142,6 +142,7 @@ window.DhpToolsShared = (function () {
     loadScriptWithFallbacks,
     ensurePdfLib,
     ensurePdfJs,
+    ensurePdfJsLib: ensurePdfJs,
     ensureXlsxLib,
     ensureJsZipLib,
     ensureQrLib

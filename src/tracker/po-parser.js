@@ -229,8 +229,16 @@ export function parsePoTextDeterministic(cleanText = "", todayIso = "") {
   };
 }
 
+const PO_GEMINI_MODELS = Array.from(
+  new Set([
+    ...GEMINI_MODELS,
+    "gemini-2.5-flash",
+    "gemini-2.0-flash"
+  ])
+);
+
 async function callGeminiPo(parts, apiKey, effectiveToday) {
-  for (const model of GEMINI_MODELS) {
+  for (const model of PO_GEMINI_MODELS) {
     try {
       const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(
         apiKey
@@ -242,13 +250,11 @@ async function callGeminiPo(parts, apiKey, effectiveToday) {
           contents: [{ role: "user", parts }],
           generationConfig: {
             temperature: 0.1,
-            maxOutputTokens: 4096,
-            responseMimeType: "application/json"
+            maxOutputTokens: 4096
           }
         })
       });
       if (!res.ok) {
-        // Always continue trying fallback models even on 400 (e.g. a lite model rejecting PDF inlineData)
         continue;
       }
       const data = await res.json();
@@ -332,20 +338,26 @@ export async function parsePurchaseOrderWithAI({ text = "", media = null, todayI
   }
 
   if (env?.GEMINI_API_KEY) {
-    // 1) Try multimodal (image/PDF + extracted text if present)
+    // 1) If rich text was already extracted from digital PDF/Excel, run fast text Gemini first
+    if (cleanText.length >= 100) {
+      const textRes = await callGeminiPo([{ text: promptText }], env.GEMINI_API_KEY, effectiveToday);
+      if (textRes) return textRes;
+    }
+
+    // 2) Try multimodal (rendered page image / screenshot / PDF)
     if (mediaPart) {
       const multiRes = await callGeminiPo([mediaPart, { text: promptText }], env.GEMINI_API_KEY, effectiveToday);
       if (multiRes) return multiRes;
     }
 
-    // 2) If cleanText is available (e.g. extracted from PDF/Excel or pasted), try fast text-only Gemini
-    if (cleanText) {
+    // 3) If short cleanText wasn't tried yet, try text-only Gemini
+    if (cleanText && cleanText.length < 100) {
       const textRes = await callGeminiPo([{ text: promptText }], env.GEMINI_API_KEY, effectiveToday);
       if (textRes) return textRes;
     }
   }
 
-  // 3) Text fallback via Cloudflare Workers AI when cleanText is available
+  // 4) Text fallback via Cloudflare Workers AI when cleanText is available
   if (cleanText && env?.AI) {
     try {
       const aiRes = await env.AI.run(WORKERS_AI_FALLBACK, {
@@ -364,7 +376,7 @@ export async function parsePurchaseOrderWithAI({ text = "", media = null, todayI
     } catch {}
   }
 
-  // 4) Deterministic PO parser fallback on extracted text
+  // 5) Deterministic PO parser fallback on extracted text
   if (cleanText) {
     const det = parsePoTextDeterministic(cleanText, effectiveToday);
     if (det && det.items.length > 0) {

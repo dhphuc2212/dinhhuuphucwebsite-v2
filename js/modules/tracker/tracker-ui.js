@@ -516,11 +516,18 @@ window.DhpTrackerUI = (function () {
     }
 
     async function extractPdfTextAndImage(file) {
-      const pdfjsLib = await window.DhpToolsShared?.ensurePdfJsLib?.();
+      const pdfjsLib = await (window.DhpToolsShared?.ensurePdfJs?.() || window.DhpToolsShared?.ensurePdfJsLib?.());
       if (!pdfjsLib) return null;
 
       const buf = await file.arrayBuffer();
-      const doc = await pdfjsLib.getDocument({ data: new Uint8Array(buf) }).promise;
+      const bytes = new Uint8Array(buf);
+      let doc = null;
+      try {
+        doc = await pdfjsLib.getDocument({ data: bytes.slice(), useSystemFonts: true }).promise;
+      } catch {
+        doc = await pdfjsLib.getDocument({ data: bytes.slice(), disableWorker: true, useSystemFonts: true }).promise;
+      }
+
       const maxPages = Math.min(doc.numPages || 1, 5);
       const pageTexts = [];
 
@@ -550,7 +557,7 @@ window.DhpTrackerUI = (function () {
 
       const fullText = pageTexts.join("\n\n").slice(0, 15000).trim();
 
-      // Render page 1 to JPEG for scanned PDFs or visual verification
+      // Render page 1 to JPEG for scanned PDFs or visual backup
       let pageImageB64 = "";
       try {
         const page1 = await doc.getPage(1);
