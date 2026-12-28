@@ -431,6 +431,7 @@ window.DhpTrackerUI = (function () {
     document.getElementById("dhpTrackerPoModal")?.remove();
     const Cal = window.DhpTrackerCalendar;
     let attachedMedia = null;
+    let extractedFileText = "";
     let extractedDrafts = [];
 
     const modal = document.createElement("div");
@@ -458,7 +459,7 @@ window.DhpTrackerUI = (function () {
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
             <label class="pdf-file-picker-label" for="trkPoFileInput">
               <span>📎 Chọn file PO (PDF / Ảnh / Excel / CSV)</span>
-              <input type="file" id="trkPoFileInput" class="pdf-file-picker-input" accept="application/pdf,image/png,image/jpeg,image/webp,.xlsx,.xls,.csv,.txt" />
+              <input type="file" id="trkPoFileInput" class="pdf-file-picker-input" accept="application/pdf,.pdf,image/png,image/jpeg,image/webp,.xlsx,.xls,.csv,.txt" />
             </label>
             <button type="button" id="trkPoAnalyzeBtn" class="btn btn-primary btn-sm">✨ AI phân tích PO</button>
           </div>
@@ -502,15 +503,78 @@ window.DhpTrackerUI = (function () {
       }
       chipEl.classList.remove("hidden");
       chipEl.innerHTML = `
-        <span>📎 <strong>${esc(attachedMedia.fileName)}</strong> (${Math.max(1, Math.round(attachedMedia.size / 1024))} KB)</span>
+        <span>📎 <strong>${esc(attachedMedia.fileName)}</strong> (${Math.max(1, Math.round((attachedMedia.size || 0) / 1024))} KB)</span>
         <button type="button" id="trkPoRemoveChip" aria-label="Gỡ file">✕</button>
       `;
       chipEl.querySelector("#trkPoRemoveChip")?.addEventListener("click", () => {
         attachedMedia = null;
+        extractedFileText = "";
         const fi = modal.querySelector("#trkPoFileInput");
         if (fi) fi.value = "";
         renderPoChip();
       });
+    }
+
+    async function extractPdfTextAndImage(file) {
+      const pdfjsLib = await window.DhpToolsShared?.ensurePdfJsLib?.();
+      if (!pdfjsLib) return null;
+
+      const buf = await file.arrayBuffer();
+      const doc = await pdfjsLib.getDocument({ data: new Uint8Array(buf) }).promise;
+      const maxPages = Math.min(doc.numPages || 1, 5);
+      const pageTexts = [];
+
+      for (let p = 1; p <= maxPages; p++) {
+        const page = await doc.getPage(p);
+        const tc = await page.getTextContent();
+        const rows = new Map();
+        for (const item of tc.items || []) {
+          const str = String(item.str || "").trim();
+          if (!str) continue;
+          const y = Math.round((item.transform?.[5] || 0) / 3) * 3;
+          const x = item.transform?.[4] || 0;
+          if (!rows.has(y)) rows.set(y, []);
+          rows.get(y).push({ x, str });
+        }
+        const sortedY = Array.from(rows.keys()).sort((a, b) => b - a);
+        const lines = sortedY.map((y) =>
+          rows
+            .get(y)
+            .sort((a, b) => a.x - b.x)
+            .map((c) => c.str)
+            .join(" ")
+        );
+        const pText = lines.join("\n").trim();
+        if (pText) pageTexts.push(pText);
+      }
+
+      const fullText = pageTexts.join("\n\n").slice(0, 15000).trim();
+
+      // Render page 1 to JPEG for scanned PDFs or visual verification
+      let pageImageB64 = "";
+      try {
+        const page1 = await doc.getPage(1);
+        const baseVp = page1.getViewport({ scale: 1 });
+        const targetScale = Math.min(2, Math.max(1.2, 1300 / Math.max(baseVp.width || 800, 1)));
+        const vp = page1.getViewport({ scale: targetScale });
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.round(vp.width);
+        canvas.height = Math.round(vp.height);
+        const ctx = canvas.getContext("2d");
+        if (ctx) {
+          ctx.fillStyle = "#ffffff";
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          await page1.render({ canvasContext: ctx, viewport: vp }).promise;
+          const jpegUrl = canvas.toDataURL("image/jpeg", 0.85);
+          pageImageB64 = jpegUrl.includes(",") ? jpegUrl.split(",")[1] : jpegUrl;
+        }
+      } catch {}
+
+      try {
+        await doc.destroy();
+      } catch {}
+
+      return { fullText, pageImageB64 };
     }
 
     async function handleIncomingPoFile(file) {
@@ -533,6 +597,7 @@ window.DhpTrackerUI = (function () {
           const combined = sheetLines.join("\n\n").slice(0, 14000);
           if (textEl) textEl.value = [textEl.value.trim(), combined].filter(Boolean).join("\n\n");
           attachedMedia = null;
+          extractedFileText = "";
           renderPoChip();
           showPoStatus(`Đã đọc file Excel "${file.name}". Bấm "✨ AI phân tích PO" để trích hạn giao hàng.`, "success");
         } catch (err) {
@@ -545,27 +610,51 @@ window.DhpTrackerUI = (function () {
         const txt = (await file.text()).slice(0, 14000);
         if (textEl) textEl.value = [textEl.value.trim(), txt].filter(Boolean).join("\n\n");
         attachedMedia = null;
+        extractedFileText = "";
         renderPoChip();
         showPoStatus(`Đã nạp nội dung từ "${file.name}".`, "success");
         return;
       }
 
-      if (!/^(application\/pdf|image\/(png|jpeg|webp))$/i.test(file.type || "")) {
+      const isPdf = lower.endsWith(".pdf") || /^application\/(x-)?pdf$/i.test(file.type || "");
+      const isImage = /^image\/(png|jpeg|webp)$/i.test(file.type || "") || /\.(png|jpe?g|webp)$/i.test(lower);
+
+      if (!isPdf && !isImage) {
         showPoStatus("Hãy chọn file PDF, ảnh PNG/JPG/WebP, Excel (.xlsx) hoặc CSV/TXT.", "error");
         return;
       }
       if (file.size > MAX_PO_MEDIA_BYTES) {
-        showPoStatus("File PO vượt quá 10MB. Hãy chụp ảnh trang chính hoặc dán text PO.", "error");
+        showPoStatus("File PO vượt quá 10MB. Hãy chụp ảnh trang chính hoặc dán nội dung chữ.", "error");
         return;
+      }
+
+      if (isPdf) {
+        showPoStatus(`Đang đọc nội dung PDF "${file.name}"...`, "info");
+        try {
+          const pdfOut = await extractPdfTextAndImage(file);
+          if (pdfOut && (pdfOut.fullText.length >= 25 || pdfOut.pageImageB64)) {
+            extractedFileText = pdfOut.fullText || "";
+            attachedMedia = {
+              base64: pdfOut.pageImageB64 || "",
+              mimeType: pdfOut.pageImageB64 ? "image/jpeg" : "application/pdf",
+              fileName: file.name || `po_${Date.now()}.pdf`,
+              size: file.size
+            };
+            renderPoChip();
+            showPoStatus(`Đã nạp file PDF "${attachedMedia.fileName}". Bấm "✨ AI phân tích PO".`, "success");
+            return;
+          }
+        } catch {}
       }
 
       const reader = new FileReader();
       reader.onload = () => {
         const dataUrl = String(reader.result || "");
+        extractedFileText = "";
         attachedMedia = {
           base64: dataUrl.includes(",") ? dataUrl.split(",")[1] : dataUrl,
-          mimeType: file.type,
-          fileName: file.name || `po_${Date.now()}.png`,
+          mimeType: isPdf ? "application/pdf" : file.type || "image/png",
+          fileName: file.name || `po_${Date.now()}.${isPdf ? "pdf" : "png"}`,
           size: file.size
         };
         renderPoChip();
@@ -582,7 +671,9 @@ window.DhpTrackerUI = (function () {
     textEl?.addEventListener("paste", (e) => {
       const files = e.clipboardData?.files;
       if (files && files.length > 0) {
-        const imgOrPdf = Array.from(files).find((f) => /^(image\/|application\/pdf)/i.test(f.type));
+        const imgOrPdf = Array.from(files).find(
+          (f) => /^(image\/|application\/pdf)/i.test(f.type) || /\.pdf$/i.test(f.name || "")
+        );
         if (imgOrPdf) {
           e.preventDefault();
           handleIncomingPoFile(imgOrPdf);
@@ -686,8 +777,11 @@ window.DhpTrackerUI = (function () {
     }
 
     analyzeBtn?.addEventListener("click", async () => {
-      const txt = textEl?.value.trim() || "";
-      if (!txt && !attachedMedia) {
+      const userTxt = textEl?.value.trim() || "";
+      const combinedTxt = [userTxt, extractedFileText].filter(Boolean).join("\n\n");
+      const hasMediaPayload = Boolean(attachedMedia?.base64);
+
+      if (!combinedTxt && !hasMediaPayload) {
         showPoStatus("Hãy dán nội dung PO, dán ảnh chụp hoặc chọn file PO trước.", "error");
         return;
       }
@@ -698,8 +792,8 @@ window.DhpTrackerUI = (function () {
 
       try {
         const res = await window.DhpTrackerApi.parsePo({
-          text: txt,
-          media: attachedMedia
+          text: combinedTxt,
+          media: hasMediaPayload
             ? { base64: attachedMedia.base64, mimeType: attachedMedia.mimeType, fileName: attachedMedia.fileName }
             : null,
           today: Cal.getTodayIsoLocal()

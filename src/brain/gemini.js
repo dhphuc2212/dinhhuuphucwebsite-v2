@@ -71,14 +71,14 @@ export async function callGeminiJson(parts, apiKey, fallbackCategory = "idea") {
           if (errJson?.error?.message) errMsg = `HTTP ${res.status}: ${errJson.error.message}`;
         } catch {}
         lastError = `${model} (${errMsg})`;
-        if (res.status === 404 || res.status === 429 || res.status >= 500) continue;
-        return { ok: false, error: lastError };
+        continue;
       }
 
       const data = await res.json();
       const rawOut =
         data?.candidates?.[0]?.content?.parts
-          ?.map((p) => p.text || "")
+          ?.filter((p) => !p.thought && typeof p.text === "string")
+          .map((p) => p.text)
           .join("\n")
           .trim() || "";
 
