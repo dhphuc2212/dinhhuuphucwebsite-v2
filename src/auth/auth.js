@@ -73,6 +73,8 @@ export async function handleAuthRoutes(pathname, request, env, url) {
   if (pathname === "/api/auth/google/start") {
     const remember60 = url.searchParams.get("remember60") !== "0";
     const extraDrive = url.searchParams.get("extra") === "drive";
+    const forceConsent = url.searchParams.get("consent") === "1";
+    const loginHint = (url.searchParams.get("login_hint") || "").trim().slice(0, 160);
     const returnTab = (url.searchParams.get("return_tab") || "").replace(/[^a-z0-9_-]/gi, "").slice(0, 32);
     const returnToolCat = (url.searchParams.get("return_tool_cat") || "").replace(/[^a-z0-9_-]/gi, "").slice(0, 32);
 
@@ -81,6 +83,7 @@ export async function handleAuthRoutes(pathname, request, env, url) {
         nonce: randomId(12),
         remember60,
         extraDrive,
+        didForceConsent: forceConsent,
         returnTab,
         returnToolCat,
         ts: Date.now()
@@ -94,7 +97,8 @@ export async function handleAuthRoutes(pathname, request, env, url) {
     authUrl.searchParams.set("response_type", "code");
     authUrl.searchParams.set("scope", requestedScopes);
     authUrl.searchParams.set("access_type", "offline");
-    authUrl.searchParams.set("prompt", "consent");
+    authUrl.searchParams.set("prompt", forceConsent ? "consent" : "select_account");
+    if (loginHint) authUrl.searchParams.set("login_hint", loginHint);
     authUrl.searchParams.set("include_granted_scopes", "true");
     authUrl.searchParams.set("state", statePayload);
 
@@ -108,12 +112,14 @@ export async function handleAuthRoutes(pathname, request, env, url) {
 
     let remember60 = true;
     let extraDrive = false;
+    let didForceConsent = false;
     let returnTab = "";
     let returnToolCat = "";
     try {
       const parsedState = JSON.parse(atob(stateRaw));
       remember60 = Boolean(parsedState?.remember60);
       extraDrive = Boolean(parsedState?.extraDrive);
+      didForceConsent = Boolean(parsedState?.didForceConsent);
       returnTab = String(parsedState?.returnTab || "").replace(/[^a-z0-9_-]/gi, "").slice(0, 32);
       returnToolCat = String(parsedState?.returnToolCat || "").replace(/[^a-z0-9_-]/gi, "").slice(0, 32);
     } catch {}
@@ -154,6 +160,13 @@ export async function handleAuthRoutes(pathname, request, env, url) {
       );
     }
 
+    const profile = (await fetchGoogleUserInfo(tokenData.access_token)) || {
+      email: "",
+      name: "",
+      picture: ""
+    };
+    const emailKey = String(profile.email || "").toLowerCase().trim();
+
     let fallbackRefreshToken = null;
     const prevSid = extractSessionId(request);
     if (!tokenData.refresh_token && prevSid && env.AUTH_SESSIONS) {
@@ -163,11 +176,33 @@ export async function handleAuthRoutes(pathname, request, env, url) {
       } catch {}
     }
 
-    const profile = (await fetchGoogleUserInfo(tokenData.access_token)) || {
-      email: "",
-      name: "",
-      picture: ""
-    };
+    if (!tokenData.refresh_token && !fallbackRefreshToken && emailKey && env.AUTH_SESSIONS) {
+      try {
+        const savedRt = await env.AUTH_SESSIONS.get(`user_refresh_token:${emailKey}`);
+        if (savedRt) fallbackRefreshToken = savedRt;
+      } catch {}
+    }
+
+    const resolvedRefreshToken = tokenData.refresh_token || fallbackRefreshToken || null;
+
+    // If user wants 60-day session and we have never stored a refresh token yet, ask consent once
+    if (remember60 && !resolvedRefreshToken && !didForceConsent) {
+      const retryQs = new URLSearchParams({
+        remember60: "1",
+        consent: "1"
+      });
+      if (extraDrive) retryQs.set("extra", "drive");
+      if (returnTab) retryQs.set("return_tab", returnTab);
+      if (returnToolCat) retryQs.set("return_tool_cat", returnToolCat);
+      if (profile.email) retryQs.set("login_hint", profile.email);
+      return Response.redirect(`${url.origin}/api/auth/google/start?${retryQs.toString()}`, 302);
+    }
+
+    if (tokenData.refresh_token && emailKey && env.AUTH_SESSIONS) {
+      try {
+        await env.AUTH_SESSIONS.put(`user_refresh_token:${emailKey}`, tokenData.refresh_token);
+      } catch {}
+    }
 
     const grantedScopes = String(tokenData.scope || "");
     const hasDriveScope = hasFullDriveAccess(grantedScopes);
@@ -179,7 +214,7 @@ export async function handleAuthRoutes(pathname, request, env, url) {
     const sessionId = randomId(24);
 
     const sessionRecord = {
-      refreshToken: tokenData.refresh_token || fallbackRefreshToken || null,
+      refreshToken: resolvedRefreshToken,
       accessToken: tokenData.access_token,
       accessExpiresAt: Date.now() + expiresIn * 1000,
       scope: grantedScopes,
@@ -269,13 +304,28 @@ export async function handleAuthRoutes(pathname, request, env, url) {
 
       const refreshed = await refreshRes.json();
       if (!refreshRes.ok || !refreshed.access_token) {
+        if (refreshed.error === "invalid_grant" && sess.email && env.AUTH_SESSIONS) {
+          try {
+            await env.AUTH_SESSIONS.delete(`user_refresh_token:${String(sess.email).toLowerCase().trim()}`);
+          } catch {}
+        }
         return jsonRes({ authenticated: false, reason: refreshed.error || "refresh_failed" }, 200);
       }
 
       const newExpiresIn = Number(refreshed.expires_in) || 3600;
       sess.accessToken = refreshed.access_token;
       sess.accessExpiresAt = Date.now() + newExpiresIn * 1000;
-      if (refreshed.refresh_token) sess.refreshToken = refreshed.refresh_token;
+      if (refreshed.refresh_token) {
+        sess.refreshToken = refreshed.refresh_token;
+        if (sess.email && env.AUTH_SESSIONS) {
+          try {
+            await env.AUTH_SESSIONS.put(
+              `user_refresh_token:${String(sess.email).toLowerCase().trim()}`,
+              refreshed.refresh_token
+            );
+          } catch {}
+        }
+      }
       if (refreshed.scope) {
         sess.scope = refreshed.scope;
         sess.hasDriveScope = hasFullDriveAccess(refreshed.scope);
