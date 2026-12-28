@@ -34,8 +34,7 @@ export function handleStaticPages(pathname) {
       <li><strong>Thông tin hồ sơ cơ bản (<code>userinfo.email</code>, <code>userinfo.profile</code>):</strong> dùng để hiển thị tên, ảnh đại diện và tách biệt dữ liệu cá nhân theo đúng tài khoản Google của bạn.</li>
       <li><strong>Google Calendar (<code>calendar.events</code>):</strong> dùng để xem lịch trình theo ngày, tạo/cập nhật sự kiện từ Trợ lý AI và đồng bộ 2 chiều lịch nhắc gia hạn dịch vụ (Subscription) và hạn chứng từ (PO) theo thao tác của bạn.</li>
       <li><strong>Google Tasks (<code>tasks</code>):</strong> dùng để đọc, thêm và đánh dấu hoàn thành các đầu việc hiển thị cùng lịch cá nhân.</li>
-      <li><strong>Google Drive — Thư mục riêng ứng dụng (<code>drive.appdata</code>):</strong> dùng để sao lưu và khôi phục kho mã xác thực 2FA (TOTP) đã được mã hóa bằng Master PIN ngay trên trình duyệt vào thư mục riêng tư của tài khoản Google của bạn.</li>
-      <li><strong>Google Drive — Tệp do ứng dụng tạo (<code>drive.file</code>):</strong> dùng cho tính năng <strong>QuickDrop</strong> để tải lên, xem trước, tải xuống và xóa ảnh/tệp gốc mà bạn chủ động gửi vào thư mục riêng <code>DHP_QuickDrop</code> trên chính Google Drive của bạn. Ứng dụng <strong>không</strong> đọc hay chỉnh sửa các tệp khác có sẵn trên Drive của bạn.</li>
+      <li><strong>Google Drive — Thư mục riêng ứng dụng (<code>drive.appdata</code>):</strong> chỉ dùng để sao lưu và khôi phục kho mã xác thực 2FA (TOTP) đã được mã hóa bằng Master PIN ngay trên trình duyệt vào thư mục riêng tư của tài khoản Google của bạn. Ứng dụng <strong>không</strong> đọc hay chỉnh sửa bất kỳ tệp nào khác trên Google Drive cá nhân của bạn.</li>
     </ul>
 
     <h2>2. Cam kết sử dụng hạn chế (Google API Limited Use Policy)</h2>
@@ -48,19 +47,20 @@ export function handleStaticPages(pathname) {
     </div>
     <ul>
       <li>Chúng tôi <strong>không bán</strong>, <strong>không cho thuê</strong>, và <strong>không chia sẻ</strong> dữ liệu Google của bạn cho bên thứ ba hoặc phục vụ quảng cáo.</li>
-      <li>Dữ liệu nhận từ Google Workspace APIs (Calendar, Tasks, Drive) <strong>không</strong> được sử dụng để phát triển, cải thiện hay huấn luyện các mô hình AI/ML tổng quát.</li>
-      <li>Mọi tệp tin bạn gửi qua QuickDrop được tải trực tiếp từ trình duyệt của bạn tới Google Drive cá nhân của bạn và không đi qua máy chủ trung gian để lưu trữ tệp.</li>
+      <li>Dữ liệu nhận từ Google Workspace APIs (Calendar, Tasks, Drive AppData) <strong>không</strong> được sử dụng để phát triển, cải thiện hay huấn luyện các mô hình AI/ML tổng quát.</li>
+      <li>Dữ liệu người dùng tải lên QuickDrop, Second Brain, Lịch sử trò chuyện AI và danh mục Subscription/PO được lưu trữ tập trung trên hệ thống lưu trữ đám mây do quản trị viên vận hành, tách biệt hoàn toàn theo từng email Google đang đăng nhập (không dùng dung lượng Google Drive cá nhân của người dùng).</li>
     </ul>
 
     <h2>3. Lưu trữ, bảo mật &amp; thời hạn giữ dữ liệu</h2>
     <ul>
       <li><strong>Phiên đăng nhập:</strong> được bảo vệ bằng cookie bảo mật (<code>HttpOnly</code>, <code>Secure</code>, <code>SameSite=Lax</code>). Website không bao giờ biết hoặc lưu mật khẩu Google của bạn.</li>
-      <li><strong>Dữ liệu đồng bộ cá nhân:</strong> lịch sử tin nhắn QuickDrop, danh sách ghi chú Second Brain, và danh mục Subscription/PO được gắn riêng theo email Google của bạn để đồng bộ xuyên thiết bị và giữ nguyên cho đến khi bạn tự xóa.</li>
+      <li><strong>Dữ liệu đồng bộ cá nhân:</strong> lịch sử tin nhắn và tệp tin QuickDrop, danh sách ghi chú Second Brain, lịch sử trò chuyện AI và danh mục Subscription/PO được phân tách nghiêm ngặt theo email Google của bạn để đồng bộ xuyên thiết bị và giữ nguyên cho đến khi bạn tự xóa.</li>
+      <li><strong>Mã xác thực 2FA:</strong> luôn được mã hóa đầu cuối bằng Master PIN của riêng bạn và đồng bộ trực tiếp vào vùng riêng tư (<code>drive.appdata</code>) trên chính Google Drive cá nhân của bạn.</li>
     </ul>
 
     <h2>4. Quyền kiểm soát và xóa dữ liệu</h2>
     <ul>
-      <li>Bạn có thể xóa từng mục trực tiếp ngay trong ứng dụng (với QuickDrop, thao tác xóa sẽ xóa đồng thời thông tin hiển thị và tệp gốc trong thư mục <code>DHP_QuickDrop</code> trên Google Drive).</li>
+      <li>Bạn có thể xóa từng mục trực tiếp ngay trong ứng dụng (với QuickDrop, thao tác xóa sẽ xóa vĩnh viễn đồng thời tin nhắn và tệp gốc khỏi kho lưu trữ).</li>
       <li>Bạn có thể nhấn <strong>"Đăng xuất"</strong> trên website bất cứ lúc nào hoặc thu hồi toàn bộ quyền truy cập của ứng dụng tại <a href="https://myaccount.google.com/permissions" target="_blank" rel="noopener noreferrer">myaccount.google.com/permissions</a>.</li>
       <li>Nếu muốn yêu cầu xóa toàn bộ dữ liệu tài khoản đã lưu trên hệ thống, vui lòng gửi email tới <a href="mailto:dhphuc2212@dinhhuuphuc.com">dhphuc2212@dinhhuuphuc.com</a>.</li>
     </ul>
@@ -104,11 +104,11 @@ export function handleStaticPages(pathname) {
     <div class="meta">Cập nhật lần cuối: 28/12/2026 • Website: <strong>dinhhuuphuc.com</strong></div>
 
     <h2>1. Phạm vi dịch vụ</h2>
-    <p>Website <strong>dinhhuuphuc.com</strong> cung cấp trang thông tin cá nhân, danh mục sản phẩm công việc (Gạo Ông Du), trò chơi giải trí (Mini Game) và bộ tiện ích cá nhân gồm: Trợ lý AI đặt lịch, đồng bộ Google Calendar/Tasks, Theo dõi Subscription &amp; hạn chứng từ, QuickDrop chuyển nhanh tệp/tin nhắn qua Google Drive cá nhân, Second Brain và các công cụ văn phòng trực tuyến.</p>
+    <p>Website <strong>dinhhuuphuc.com</strong> cung cấp trang thông tin cá nhân, danh mục sản phẩm công việc (Gạo Ông Du), trò chơi giải trí (Mini Game) và bộ tiện ích cá nhân gồm: Trợ lý AI đặt lịch, đồng bộ Google Calendar/Tasks, Theo dõi Subscription &amp; hạn chứng từ, QuickDrop chuyển nhanh tệp/tin nhắn đa thiết bị, Second Brain và các công cụ văn phòng trực tuyến.</p>
 
     <h2>2. Trách nhiệm người dùng</h2>
     <ul>
-      <li>Người dùng chịu trách nhiệm đối với nội dung sự kiện, ghi chú và tệp tin mình tạo, tải lên hoặc đồng bộ vào tài khoản Google cá nhân.</li>
+      <li>Người dùng chịu trách nhiệm đối với nội dung sự kiện, ghi chú và tệp tin mình tạo, tải lên hoặc đồng bộ trong tài khoản của mình.</li>
       <li>Không sử dụng các công cụ AI, biểu mẫu hoặc tiện ích lưu trữ trên trang cho mục đích vi phạm pháp luật, phát tán mã độc hoặc gây quá tải hệ thống.</li>
     </ul>
 

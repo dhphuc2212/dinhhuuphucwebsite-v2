@@ -86,17 +86,17 @@ window.DhpQuickDropUI = (function () {
       imageObserver = null;
     }
 
-    const targets = feedEl.querySelectorAll(".qd-image-wrap[data-drive-id]");
+    const targets = feedEl.querySelectorAll(".qd-image-wrap[data-item-id]");
     if (!targets.length) return;
 
     const loadOne = async (wrap) => {
       if (wrap.dataset.loaded === "1" || wrap.dataset.loading === "1") return;
-      const driveId = wrap.dataset.driveId;
+      const itemId = wrap.dataset.itemId;
       const fileName = wrap.dataset.fileName || "image";
       const fileSize = Number(wrap.dataset.fileSize || 0);
       wrap.dataset.loading = "1";
 
-      const url = await window.DhpQuickDropDrive?.fetchImagePreviewUrl?.(driveId);
+      const url = await window.DhpQuickDropDrive?.fetchImagePreviewUrl?.(itemId);
       wrap.dataset.loading = "0";
 
       if (url && document.body.contains(wrap)) {
@@ -107,7 +107,7 @@ window.DhpQuickDropUI = (function () {
             src: url,
             name: fileName,
             size: fileSize,
-            driveFileId: driveId,
+            itemId,
             onDownload: handlers?.onDownload
           });
         });
@@ -129,7 +129,7 @@ window.DhpQuickDropUI = (function () {
         { root: feedEl, rootMargin: "220px 0px" }
       );
       targets.forEach((el) => {
-        const cached = window.DhpQuickDropDrive?.getCachedPreviewUrl?.(el.dataset.driveId);
+        const cached = window.DhpQuickDropDrive?.getCachedPreviewUrl?.(el.dataset.itemId);
         if (cached) {
           loadOne(el);
         } else {
@@ -141,7 +141,7 @@ window.DhpQuickDropUI = (function () {
     }
   }
 
-  function openImageLightbox({ src, name, size, driveFileId, onDownload }) {
+  function openImageLightbox({ src, name, size, itemId, onDownload }) {
     document.getElementById("qdImageLightbox")?.remove();
     const modal = document.createElement("div");
     modal.id = "qdImageLightbox";
@@ -170,7 +170,7 @@ window.DhpQuickDropUI = (function () {
     });
     modal.querySelector("#qdLightboxDownload")?.addEventListener("click", async (e) => {
       const btn = e.currentTarget;
-      if (onDownload) await onDownload(driveFileId, name, btn);
+      if (onDownload) await onDownload(itemId, name, btn);
     });
   }
 
@@ -239,7 +239,7 @@ window.DhpQuickDropUI = (function () {
       if (item.kind === "image" && item.file?.driveFileId) {
         const f = item.file;
         bodyHtml = `
-          <div class="qd-image-wrap" data-drive-id="${esc(f.driveFileId)}" data-file-name="${esc(f.name)}" data-file-size="${Number(f.size) || 0}">
+          <div class="qd-image-wrap" data-item-id="${esc(item.id)}" data-file-name="${esc(f.name)}" data-file-size="${Number(f.size) || 0}">
             <div class="qd-image-placeholder">⏳ Đang tải ảnh xem trước...</div>
           </div>
           <div class="qd-image-meta-row">
@@ -250,7 +250,7 @@ window.DhpQuickDropUI = (function () {
                 <span>Ảnh gốc • ${esc(formatBytes(f.size))}</span>
               </div>
             </div>
-            <button type="button" class="btn btn-outline btn-sm qd-download-btn" data-qd-download="${esc(f.driveFileId)}" data-qd-filename="${esc(f.name)}">
+            <button type="button" class="btn btn-outline btn-sm qd-download-btn" data-qd-download="${esc(item.id)}" data-qd-filename="${esc(f.name)}">
               ⬇️ Tải ảnh gốc
             </button>
           </div>
@@ -269,7 +269,7 @@ window.DhpQuickDropUI = (function () {
                 <span>${esc(formatBytes(f.size))}</span>
               </div>
             </div>
-            <button type="button" class="btn btn-outline btn-sm qd-download-btn" data-qd-download="${esc(f.driveFileId)}" data-qd-filename="${esc(f.name)}">
+            <button type="button" class="btn btn-outline btn-sm qd-download-btn" data-qd-download="${esc(item.id)}" data-qd-filename="${esc(f.name)}">
               ⬇️ Tải về
             </button>
           </div>

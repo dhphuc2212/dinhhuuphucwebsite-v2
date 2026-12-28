@@ -1,4 +1,5 @@
 import { detectSourceCategory, fetchBasicMetadata } from "./extractors.js";
+import { readUserJsonFromHostDrive, writeUserJsonToHostDrive } from "../shared/host-drive.js";
 
 function normalizeText(str = "") {
   return String(str || "")
@@ -146,9 +147,74 @@ export async function updateMemoryEntry(email, id, updates, env) {
   return updated;
 }
 
+export async function syncBrainToHostDrive(email, env) {
+  if (!email || !env?.AUTH_SESSIONS) return false;
+  try {
+    const indexList = await getBrainIndex(email, env);
+    const items = (
+      await Promise.all(
+        indexList.map(async (entry) => {
+          try {
+            const raw = await env.AUTH_SESSIONS.get(`brain_item:${email}:${entry.id}`);
+            return raw ? JSON.parse(raw) : entry;
+          } catch {
+            return entry;
+          }
+        })
+      )
+    ).filter(Boolean);
+
+    return await writeUserJsonToHostDrive(
+      email,
+      "second-brain",
+      "brain_data.json",
+      {
+        version: 1,
+        email,
+        updatedAt: new Date().toISOString(),
+        index: indexList,
+        items
+      },
+      env
+    );
+  } catch {
+    return false;
+  }
+}
+
+export async function recoverBrainFromHostDrive(email, env) {
+  if (!email || !env?.AUTH_SESSIONS) return [];
+  try {
+    const backup = await readUserJsonFromHostDrive(email, "second-brain", "brain_data.json", env);
+    if (!backup || typeof backup !== "object") return [];
+    const fullItems = Array.isArray(backup.items) ? backup.items.filter((x) => x && x.id) : [];
+    const indexList =
+      fullItems.length > 0
+        ? fullItems.map((it) => buildIndexEntry(it))
+        : Array.isArray(backup.index)
+        ? backup.index.filter((x) => x && x.id)
+        : [];
+
+    if (!indexList.length) return [];
+
+    await Promise.all(
+      fullItems.map((it) =>
+        env.AUTH_SESSIONS.put(`brain_item:${email}:${it.id}`, JSON.stringify(it)).catch(() => {})
+      )
+    );
+    await saveBrainIndex(email, indexList, env);
+    return indexList;
+  } catch {
+    return [];
+  }
+}
+
 export async function searchRelevantMemories(email, query, env, limit = 6) {
   if (!email || !env.AUTH_SESSIONS) return [];
-  const indexList = await getBrainIndex(email, env);
+  let indexList = await getBrainIndex(email, env);
+  if (indexList.length === 0) {
+    indexList = await recoverBrainFromHostDrive(email, env);
+  }
   if (indexList.length === 0) return [];
 
   const qNorm = normalizeText(query);

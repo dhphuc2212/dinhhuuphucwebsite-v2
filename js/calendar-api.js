@@ -8,7 +8,8 @@ window.CalendarApi = (function () {
   let userProfile = { birthday: "", phone: "", gender: "", bio: "" };
   let expiresAtMs = Number(localStorage.getItem("dhp_gcal_exp") || "0") || 0;
   let hasDriveScope = localStorage.getItem("dhp_gcal_drive") === "1";
-  let hasDriveFileScope = localStorage.getItem("dhp_gcal_drive_file") === "1" || hasDriveScope;
+  let isAdmin = localStorage.getItem("dhp_gcal_admin") === "1";
+  let hostVaultReady = localStorage.getItem("dhp_gcal_host_ready") === "1";
   let refreshTimer = null;
   let ongoingRefreshPromise = null;
 
@@ -32,8 +33,11 @@ window.CalendarApi = (function () {
       if (hasDriveScope) localStorage.setItem("dhp_gcal_drive", "1");
       else localStorage.removeItem("dhp_gcal_drive");
 
-      if (hasDriveFileScope) localStorage.setItem("dhp_gcal_drive_file", "1");
-      else localStorage.removeItem("dhp_gcal_drive_file");
+      if (isAdmin) localStorage.setItem("dhp_gcal_admin", "1");
+      else localStorage.removeItem("dhp_gcal_admin");
+
+      if (hostVaultReady) localStorage.setItem("dhp_gcal_host_ready", "1");
+      else localStorage.removeItem("dhp_gcal_host_ready");
     } catch {}
   }
 
@@ -48,7 +52,8 @@ window.CalendarApi = (function () {
       userProfile,
       expiresAtMs,
       hasDriveScope,
-      hasDriveFileScope: Boolean(hasDriveFileScope || hasDriveScope),
+      isAdmin,
+      hostVaultReady,
       isLoggedIn: Boolean(accessToken || (sessionId && expiresAtMs > Date.now()))
     };
   }
@@ -103,7 +108,8 @@ window.CalendarApi = (function () {
           if (data.profile) userProfile = { ...userProfile, ...data.profile };
           expiresAtMs = Number(data.expiresAtMs) || 0;
           hasDriveScope = Boolean(data.hasDriveScope);
-          hasDriveFileScope = Boolean(data.hasDriveFileScope || data.hasDriveScope);
+          isAdmin = Boolean(data.isAdmin);
+          hostVaultReady = Boolean(data.hostVaultReady);
           persistCache();
           if (typeof onStateChange === "function") onStateChange(true);
           window.dispatchEvent(new CustomEvent("dhp:auth-updated", { detail: getAuthState() }));
@@ -151,7 +157,8 @@ window.CalendarApi = (function () {
     userProfile = { birthday: "", phone: "", gender: "", bio: "" };
     expiresAtMs = 0;
     hasDriveScope = false;
-    hasDriveFileScope = false;
+    isAdmin = false;
+    hostVaultReady = false;
     persistCache();
   }
 
@@ -163,6 +170,16 @@ window.CalendarApi = (function () {
 
   function loginForQuickDrop(remember60 = true) {
     login(remember60, "quickdrop");
+  }
+
+  function connectHostDriveVault(returnTab = "quickdrop") {
+    const qs = new URLSearchParams({
+      remember60: "1",
+      host_vault: "1",
+      consent: "1",
+      return_tab: returnTab || "quickdrop"
+    });
+    window.location.assign(`/api/auth/google/start?${qs.toString()}`);
   }
 
   function loginWithDrive(remember60 = true, returnToolCat = "drive") {
@@ -200,7 +217,8 @@ window.CalendarApi = (function () {
         userPicture = hashParams.get("gcal_pic") || "";
         expiresAtMs = Number(hashParams.get("gcal_exp") || "0") || 0;
         hasDriveScope = hashParams.get("gcal_drive") === "1";
-        hasDriveFileScope = hashParams.get("gcal_drive_file") === "1" || hasDriveScope;
+        isAdmin = hashParams.get("gcal_admin") === "1";
+        hostVaultReady = hashParams.get("gcal_host_ready") === "1";
         persistCache();
       }
     }
@@ -217,10 +235,13 @@ window.CalendarApi = (function () {
 
     if (params.get("gcal_ok") === "1") {
       const isDriveOk = params.get("drive_ok") === "1";
+      const isHostVaultOk = params.get("host_vault_ok") === "1";
       window.history.replaceState({}, "", window.location.pathname + (returnTab ? `#${returnTab}` : ""));
       if (notify) {
         notify(
-          isDriveOk
+          isHostVaultOk
+            ? "✅ Đã kết nối Kho Google Drive trung tâm cho toàn bộ website!"
+            : isDriveOk
             ? `Đã cấp quyền Google Drive cho ${userName || userEmail || "bạn"}! Bạn có thể bắt đầu sao chép ngay.`
             : `Xin chào ${userName || userEmail || "bạn"}! Đã kết nối Google.`
         );
@@ -305,6 +326,7 @@ window.CalendarApi = (function () {
     ensureValidAccessToken,
     login,
     loginForQuickDrop,
+    connectHostDriveVault,
     loginWithDrive,
     logout,
     handleRedirectParams,

@@ -1,14 +1,19 @@
 import { corsPreflight, jsonRes, parseCookies, randomId } from "../shared/http.js";
 import { SESSION_COOKIE_NAME, extractSessionId, resolveUserSession } from "../shared/session.js";
+import {
+  GOOGLE_CLIENT_ID,
+  getHostVaultConfig,
+  isAdminEmail,
+  saveHostVaultConfig
+} from "../shared/host-drive.js";
 
-const GOOGLE_CLIENT_ID = "645926964017-6hqgk9jf1umh6qu1tc6vu0ec5c233pta.apps.googleusercontent.com";
 const DRIVE_FULL_SCOPE = "https://www.googleapis.com/auth/drive";
-const DRIVE_FILE_SCOPE = "https://www.googleapis.com/auth/drive.file";
+// Regular users ONLY grant Calendar, Tasks, drive.appdata (strictly for their personal encrypted 2FA vault), and profile.
+// QuickDrop, Second Brain, AI Chat & Tracker use the Admin's designated Host Drive folder automatically.
 const CALENDAR_SCOPES = [
   "https://www.googleapis.com/auth/calendar.events",
   "https://www.googleapis.com/auth/tasks",
   "https://www.googleapis.com/auth/drive.appdata",
-  DRIVE_FILE_SCOPE,
   "https://www.googleapis.com/auth/userinfo.email",
   "https://www.googleapis.com/auth/userinfo.profile"
 ].join(" ");
@@ -18,11 +23,6 @@ function hasFullDriveAccess(scopeStr = "") {
   return String(scopeStr || "")
     .split(/\s+/)
     .includes(DRIVE_FULL_SCOPE);
-}
-
-function hasDriveFileAccess(scopeStr = "") {
-  const parts = String(scopeStr || "").split(/\s+/);
-  return parts.includes(DRIVE_FILE_SCOPE) || parts.includes(DRIVE_FULL_SCOPE);
 }
 
 function escapeHtml(str = "") {
@@ -73,7 +73,8 @@ export async function handleAuthRoutes(pathname, request, env, url) {
   if (pathname === "/api/auth/google/start") {
     const remember60 = url.searchParams.get("remember60") !== "0";
     const extraDrive = url.searchParams.get("extra") === "drive";
-    const forceConsent = url.searchParams.get("consent") === "1";
+    const hostVault = url.searchParams.get("host_vault") === "1";
+    const forceConsent = url.searchParams.get("consent") === "1" || hostVault;
     const loginHint = (url.searchParams.get("login_hint") || "").trim().slice(0, 160);
     const returnTab = (url.searchParams.get("return_tab") || "").replace(/[^a-z0-9_-]/gi, "").slice(0, 32);
     const returnToolCat = (url.searchParams.get("return_tool_cat") || "").replace(/[^a-z0-9_-]/gi, "").slice(0, 32);
@@ -83,6 +84,7 @@ export async function handleAuthRoutes(pathname, request, env, url) {
         nonce: randomId(12),
         remember60,
         extraDrive,
+        hostVault,
         didForceConsent: forceConsent,
         returnTab,
         returnToolCat,
@@ -90,7 +92,8 @@ export async function handleAuthRoutes(pathname, request, env, url) {
       })
     );
 
-    const requestedScopes = extraDrive ? `${CALENDAR_SCOPES} ${DRIVE_FULL_SCOPE}` : CALENDAR_SCOPES;
+    const needFullDrive = extraDrive || hostVault;
+    const requestedScopes = needFullDrive ? `${CALENDAR_SCOPES} ${DRIVE_FULL_SCOPE}` : CALENDAR_SCOPES;
     const authUrl = new URL("https://accounts.google.com/o/oauth2/v2/auth");
     authUrl.searchParams.set("client_id", GOOGLE_CLIENT_ID);
     authUrl.searchParams.set("redirect_uri", redirectUri);
@@ -112,6 +115,7 @@ export async function handleAuthRoutes(pathname, request, env, url) {
 
     let remember60 = true;
     let extraDrive = false;
+    let hostVault = false;
     let didForceConsent = false;
     let returnTab = "";
     let returnToolCat = "";
@@ -119,6 +123,7 @@ export async function handleAuthRoutes(pathname, request, env, url) {
       const parsedState = JSON.parse(atob(stateRaw));
       remember60 = Boolean(parsedState?.remember60);
       extraDrive = Boolean(parsedState?.extraDrive);
+      hostVault = Boolean(parsedState?.hostVault);
       didForceConsent = Boolean(parsedState?.didForceConsent);
       returnTab = String(parsedState?.returnTab || "").replace(/[^a-z0-9_-]/gi, "").slice(0, 32);
       returnToolCat = String(parsedState?.returnToolCat || "").replace(/[^a-z0-9_-]/gi, "").slice(0, 32);
@@ -185,13 +190,13 @@ export async function handleAuthRoutes(pathname, request, env, url) {
 
     const resolvedRefreshToken = tokenData.refresh_token || fallbackRefreshToken || null;
 
-    // If user wants 60-day session and we have never stored a refresh token yet, ask consent once
     if (remember60 && !resolvedRefreshToken && !didForceConsent) {
       const retryQs = new URLSearchParams({
         remember60: "1",
         consent: "1"
       });
       if (extraDrive) retryQs.set("extra", "drive");
+      if (hostVault) retryQs.set("host_vault", "1");
       if (returnTab) retryQs.set("return_tab", returnTab);
       if (returnToolCat) retryQs.set("return_tool_cat", returnToolCat);
       if (profile.email) retryQs.set("login_hint", profile.email);
@@ -206,12 +211,32 @@ export async function handleAuthRoutes(pathname, request, env, url) {
 
     const grantedScopes = String(tokenData.scope || "");
     const hasDriveScope = hasFullDriveAccess(grantedScopes);
-    const hasDriveFileScope = hasDriveFileAccess(grantedScopes);
+    const admin = isAdminEmail(emailKey);
 
     const maxAgeSec = remember60 ? SIXTY_DAYS_SEC : 24 * 60 * 60;
     const expiresAtMs = Date.now() + maxAgeSec * 1000;
     const expiresIn = Number(tokenData.expires_in) || 3600;
     const sessionId = randomId(24);
+
+    // Save or refresh centralized Host Drive Vault credentials when Admin authorizes Drive access
+    let hostVaultLinked = false;
+    if (admin && hasDriveScope && resolvedRefreshToken) {
+      const curVault = await getHostVaultConfig(env);
+      if (hostVault || !curVault.configured) {
+        await saveHostVaultConfig(
+          {
+            refreshToken: resolvedRefreshToken,
+            accessToken: tokenData.access_token,
+            accessExpiresAt: Date.now() + expiresIn * 1000,
+            hostEmail: profile.email
+          },
+          env
+        );
+        hostVaultLinked = true;
+      }
+    }
+
+    const vaultStatus = await getHostVaultConfig(env);
 
     const sessionRecord = {
       refreshToken: resolvedRefreshToken,
@@ -219,7 +244,6 @@ export async function handleAuthRoutes(pathname, request, env, url) {
       accessExpiresAt: Date.now() + expiresIn * 1000,
       scope: grantedScopes,
       hasDriveScope,
-      hasDriveFileScope,
       email: profile.email,
       name: profile.name,
       picture: profile.picture,
@@ -240,13 +264,15 @@ export async function handleAuthRoutes(pathname, request, env, url) {
       gcal_pic: profile.picture,
       gcal_exp: String(expiresAtMs),
       gcal_drive: hasDriveScope ? "1" : "0",
-      gcal_drive_file: hasDriveFileScope ? "1" : "0"
+      gcal_admin: admin ? "1" : "0",
+      gcal_host_ready: vaultStatus.configured ? "1" : "0"
     });
 
     const redirectQuery = new URLSearchParams({ gcal_ok: "1" });
     if (returnTab) redirectQuery.set("tab", returnTab);
     if (returnToolCat) redirectQuery.set("tool_cat", returnToolCat);
     if (extraDrive && hasDriveScope) redirectQuery.set("drive_ok", "1");
+    if (hostVault && hostVaultLinked) redirectQuery.set("host_vault_ok", "1");
 
     return new Response(null, {
       status: 302,
@@ -329,7 +355,6 @@ export async function handleAuthRoutes(pathname, request, env, url) {
       if (refreshed.scope) {
         sess.scope = refreshed.scope;
         sess.hasDriveScope = hasFullDriveAccess(refreshed.scope);
-        sess.hasDriveFileScope = hasDriveFileAccess(refreshed.scope);
       }
       needSaveSession = true;
     }
@@ -359,7 +384,8 @@ export async function handleAuthRoutes(pathname, request, env, url) {
     }
 
     const hasDriveScope = Boolean(sess.hasDriveScope || hasFullDriveAccess(sess.scope));
-    const hasDriveFileScope = Boolean(sess.hasDriveFileScope || hasDriveFileAccess(sess.scope) || hasDriveScope);
+    const admin = isAdminEmail(sess.email);
+    const vaultStatus = await getHostVaultConfig(env);
 
     return jsonRes(
       {
@@ -372,7 +398,8 @@ export async function handleAuthRoutes(pathname, request, env, url) {
         remember60: Boolean(sess.remember60),
         expiresAtMs: sess.expiresAtMs,
         hasDriveScope,
-        hasDriveFileScope,
+        isAdmin: admin,
+        hostVaultReady: Boolean(vaultStatus.configured),
         profile: extraProfile
       },
       200,

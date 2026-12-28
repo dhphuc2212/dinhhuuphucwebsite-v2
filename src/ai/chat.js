@@ -1,6 +1,7 @@
 import { corsPreflight, jsonRes } from "../shared/http.js";
 import { resolveUserEmail } from "../shared/session.js";
-import { saveMemoryEntry, searchRelevantMemories } from "../brain/storage.js";
+import { scheduleBackground } from "../shared/host-drive.js";
+import { saveMemoryEntry, searchRelevantMemories, syncBrainToHostDrive } from "../brain/storage.js";
 import { buildSystemPrompt } from "./prompts.js";
 import { extractAiPayload, formatIsoToDmy } from "./parser.js";
 
@@ -70,7 +71,7 @@ function normalizeSchedules(rawList = [], userMessage = "", todayIso = "") {
   });
 }
 
-export async function handleChatRoutes(pathname, request, env) {
+export async function handleChatRoutes(pathname, request, env, ctx) {
   if (pathname === "/api/models") {
     return jsonRes({
       provider: "Cloudflare Workers AI",
@@ -138,6 +139,9 @@ export async function handleChatRoutes(pathname, request, env) {
               parsed.memoryToSave.sourceUrl = urlInMsg[0];
             }
             savedMemory = await saveMemoryEntry(userEmail, parsed.memoryToSave, env);
+            if (savedMemory) {
+              scheduleBackground(ctx, syncBrainToHostDrive(userEmail, env));
+            }
           } else {
             replyStr += "\n\n(Lưu ý: Bạn hãy đăng nhập Google ở góc trên để tôi lưu kiến thức này vĩnh viễn vào Bộ não thứ 2 nhé!)";
           }

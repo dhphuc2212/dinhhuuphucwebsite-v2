@@ -1,5 +1,6 @@
 import { corsPreflight, jsonRes } from "../shared/http.js";
 import { resolveUserEmail } from "../shared/session.js";
+import { scheduleBackground } from "../shared/host-drive.js";
 import { detectSourceCategory } from "./extractors.js";
 import {
   GEMINI_MODEL,
@@ -11,9 +12,11 @@ import {
 } from "./gemini.js";
 import {
   getBrainIndex,
+  recoverBrainFromHostDrive,
   saveBrainIndex,
   saveMemoryEntry,
   searchRelevantMemories,
+  syncBrainToHostDrive,
   updateMemoryEntry
 } from "./storage.js";
 
@@ -109,7 +112,7 @@ async function answerFromStoredBrainWithReasoning(question, memories, env) {
   };
 }
 
-export async function handleSecondBrainRoutes(pathname, request, env) {
+export async function handleSecondBrainRoutes(pathname, request, env, ctx) {
   if (!pathname.startsWith("/api/brain")) return null;
   if (request.method === "OPTIONS") return corsPreflight();
 
@@ -128,7 +131,10 @@ export async function handleSecondBrainRoutes(pathname, request, env) {
   }
 
   if (pathname === "/api/brain" && request.method === "GET") {
-    const items = await getBrainIndex(email, env);
+    let items = await getBrainIndex(email, env);
+    if (items.length === 0) {
+      items = await recoverBrainFromHostDrive(email, env);
+    }
     return jsonRes({ authenticated: true, email, count: items.length, items });
   }
 
@@ -146,6 +152,7 @@ export async function handleSecondBrainRoutes(pathname, request, env) {
       const body = await request.json();
       const updated = await updateMemoryEntry(email, id, body, env);
       if (!updated) return jsonRes({ error: "Không tìm thấy ghi nhớ cần sửa." }, 404);
+      scheduleBackground(ctx, syncBrainToHostDrive(email, env));
       return jsonRes({ ok: true, item: updated });
     } catch {
       return jsonRes({ error: "Không thể cập nhật ghi nhớ lúc này." }, 500);
@@ -158,6 +165,7 @@ export async function handleSecondBrainRoutes(pathname, request, env) {
     const indexList = await getBrainIndex(email, env);
     const nextList = indexList.filter((it) => it.id !== id);
     await saveBrainIndex(email, nextList, env);
+    scheduleBackground(ctx, syncBrainToHostDrive(email, env));
     return jsonRes({ ok: true, id, count: nextList.length });
   }
 
@@ -247,6 +255,9 @@ export async function handleSecondBrainRoutes(pathname, request, env) {
         { title, summary, tags, sourceUrl, category, sourceType, provider },
         env
       );
+      if (saved) {
+        scheduleBackground(ctx, syncBrainToHostDrive(email, env));
+      }
       return jsonRes({ ok: true, item: saved, provider });
     } catch {
       return jsonRes({ error: "Không thể lưu vào Bộ não thứ 2." }, 500);

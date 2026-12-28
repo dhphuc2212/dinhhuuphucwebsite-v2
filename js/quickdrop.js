@@ -2,6 +2,8 @@ window.DhpQuickDropManager = (function () {
   // Strictly in-memory state — synced per Google email (no localStorage)
   let items = [];
   let isAuthenticated = false;
+  let isAdmin = false;
+  let hostVaultReady = true;
   let userEmail = "";
   let searchQuery = "";
   let uploadQueue = [];
@@ -26,6 +28,9 @@ window.DhpQuickDropManager = (function () {
   function updateHeaderControls() {
     const pill = document.getElementById("qdAccountPill");
     const banner = document.getElementById("qdDriveScopeBanner");
+    const bannerTitle = document.getElementById("qdScopeBannerTitle");
+    const bannerDesc = document.getElementById("qdScopeBannerDesc");
+    const grantBtn = document.getElementById("qdGrantDriveBtn");
     const input = document.getElementById("qdMessageInput");
     const sendBtn = document.getElementById("qdSendBtn");
     const fileInput = document.getElementById("qdFileInput");
@@ -40,8 +45,25 @@ window.DhpQuickDropManager = (function () {
     }
 
     if (banner) {
-      const needDriveScope = isAuthenticated && auth?.isLoggedIn && !auth?.hasDriveFileScope;
-      banner.classList.toggle("hidden", !needDriveScope);
+      const showSetupBanner = isAuthenticated && !hostVaultReady;
+      banner.classList.toggle("hidden", !showSetupBanner);
+      if (showSetupBanner) {
+        if (isAdmin) {
+          if (bannerTitle) bannerTitle.textContent = "Kích hoạt Kho Google Drive trung tâm (Admin)";
+          if (bannerDesc) {
+            bannerDesc.textContent =
+              "Bấm kết nối 1 lần duy nhất để hệ thống tự động lưu toàn bộ tệp QuickDrop và dữ liệu vào thư mục Google Drive chỉ định của bạn.";
+          }
+          grantBtn?.classList.remove("hidden");
+        } else {
+          if (bannerTitle) bannerTitle.textContent = "Kho lưu trữ tệp đang được thiết lập";
+          if (bannerDesc) {
+            bannerDesc.textContent =
+              "Bạn vẫn có thể gửi tin nhắn chữ và đường link bình thường. Tính năng gửi ảnh/tệp sẽ sẵn sàng ngay khi quản trị viên hoàn tất kết nối kho.";
+          }
+          grantBtn?.classList.add("hidden");
+        }
+      }
     }
 
     if (input) input.disabled = !isAuthenticated;
@@ -85,6 +107,11 @@ window.DhpQuickDropManager = (function () {
       const prevEmail = userEmail;
       isAuthenticated = Boolean(data && data.authenticated);
       userEmail = data?.email || "";
+      if (isAuthenticated) {
+        const auth = window.CalendarApi?.getAuthState?.();
+        isAdmin = Boolean(data?.isAdmin ?? auth?.isAdmin);
+        hostVaultReady = Boolean(data?.hostVaultReady ?? auth?.hostVaultReady);
+      }
 
       if (prevEmail && prevEmail !== userEmail) {
         window.DhpQuickDropDrive?.clearAccountCache?.();
@@ -192,9 +219,6 @@ window.DhpQuickDropManager = (function () {
       window.DhpQuickDropUI?.renderUploadQueue?.(uploadQueue);
 
       const isImage = /^image\//i.test(file.type || driveFile.mimeType || "");
-      if (isImage && driveFile.id) {
-        window.DhpQuickDropDrive.preseedImagePreview(driveFile.id, file);
-      }
 
       const saveRes = await window.DhpQuickDropApi.create({
         kind: isImage ? "image" : "file",
@@ -212,6 +236,10 @@ window.DhpQuickDropManager = (function () {
         throw new Error(saveRes?.error || "Không lưu được thông tin tệp.");
       }
 
+      if (isImage && saveRes.item.id) {
+        window.DhpQuickDropDrive.preseedImagePreview(saveRes.item.id, file);
+      }
+
       items = [...items, saveRes.item];
       lastSnapshotSig = buildSnapshotSig(items);
       uploadQueue = uploadQueue.filter((u) => u.id !== uploadId);
@@ -222,9 +250,14 @@ window.DhpQuickDropManager = (function () {
       entry.error = err?.message || "Tải lên thất bại";
       window.DhpQuickDropUI?.renderUploadQueue?.(uploadQueue);
 
-      if (err?.code === "MISSING_DRIVE_SCOPE") {
-        document.getElementById("qdDriveScopeBanner")?.classList.remove("hidden");
-        notify("Vui lòng bấm \"Kết nối Google Drive\" để cấp quyền lưu tệp.");
+      if (err?.code === "HOST_VAULT_NOT_READY") {
+        hostVaultReady = false;
+        updateHeaderControls();
+        notify(
+          isAdmin
+            ? "Vui lòng bấm \"Kết nối Kho Drive chủ\" 1 lần để kích hoạt lưu trữ tệp."
+            : "Kho lưu trữ tệp đang chờ quản trị viên kích hoạt."
+        );
       } else {
         notify(entry.error);
       }
@@ -283,15 +316,15 @@ window.DhpQuickDropManager = (function () {
     }
   }
 
-  async function handleDownloadFile(driveFileId, fileName, btn) {
-    if (!driveFileId) return;
+  async function handleDownloadFile(itemId, fileName, btn) {
+    if (!itemId) return;
     const oldText = btn?.textContent || "⬇️ Tải về";
     if (btn) {
       btn.disabled = true;
       btn.textContent = "⏳ Đang tải...";
     }
     try {
-      await window.DhpQuickDropDrive.downloadOriginalFile(driveFileId, fileName, {
+      await window.DhpQuickDropDrive.downloadOriginalFile(itemId, fileName, {
         onProgress: (pct) => {
           if (btn) btn.textContent = `⏳ ${pct}%`;
         }
@@ -312,7 +345,7 @@ window.DhpQuickDropManager = (function () {
     if (!item) return;
 
     const label = item.file?.name ? `tệp "${item.file.name}"` : "tin nhắn này";
-    if (!window.confirm(`Xóa vĩnh viễn ${label} khỏi QuickDrop${item.file?.driveFileId ? " và Google Drive" : ""}?`)) {
+    if (!window.confirm(`Xóa vĩnh viễn ${label} khỏi QuickDrop?`)) {
       return;
     }
 
@@ -322,10 +355,7 @@ window.DhpQuickDropManager = (function () {
     }
 
     try {
-      if (item.file?.driveFileId) {
-        await window.DhpQuickDropDrive.deleteDriveFile(item.file.driveFileId);
-      }
-
+      window.DhpQuickDropDrive?.revokePreview?.(id);
       const res = await window.DhpQuickDropApi.remove(id);
       if (!res?.ok) {
         notify(res?.error || "Không thể xóa tin nhắn lúc này.");
@@ -395,6 +425,7 @@ window.DhpQuickDropManager = (function () {
       const st = e?.detail || window.CalendarApi?.getAuthState?.();
       if (!st?.isLoggedIn) {
         isAuthenticated = false;
+        isAdmin = false;
         userEmail = "";
         items = [];
         lastSnapshotSig = "";
@@ -457,7 +488,7 @@ window.DhpQuickDropManager = (function () {
     }
 
     if (grantBtn) {
-      grantBtn.onclick = () => window.CalendarApi?.loginForQuickDrop?.(true);
+      grantBtn.onclick = () => window.CalendarApi?.connectHostDriveVault?.("quickdrop");
     }
 
     if (dropZone && dropOverlay) {
@@ -512,6 +543,8 @@ window.DhpQuickDropManager = (function () {
 
     const auth = window.CalendarApi?.getAuthState?.();
     isAuthenticated = Boolean(auth?.isLoggedIn);
+    isAdmin = Boolean(auth?.isAdmin);
+    hostVaultReady = Boolean(auth?.hostVaultReady ?? true);
     userEmail = auth?.userEmail || "";
     render(true);
 

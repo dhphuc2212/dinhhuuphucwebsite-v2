@@ -1,9 +1,32 @@
 import { corsPreflight, jsonRes } from "../shared/http.js";
 import { resolveUserEmail } from "../shared/session.js";
+import {
+  readUserJsonFromHostDrive,
+  scheduleBackground,
+  writeUserJsonToHostDrive
+} from "../shared/host-drive.js";
 import { getTrackerItems, normalizeTrackerItem, saveTrackerItems } from "./storage.js";
 import { parsePurchaseOrderWithAI } from "./po-parser.js";
 
-export async function handleTrackerRoutes(pathname, request, env) {
+function scheduleTrackerDriveSync(ctx, email, items, env) {
+  scheduleBackground(
+    ctx,
+    writeUserJsonToHostDrive(
+      email,
+      "tracker",
+      "tracker_items.json",
+      {
+        version: 1,
+        email,
+        updatedAt: new Date().toISOString(),
+        items
+      },
+      env
+    )
+  );
+}
+
+export async function handleTrackerRoutes(pathname, request, env, ctx) {
   if (!pathname.startsWith("/api/tracker")) return null;
   if (request.method === "OPTIONS") return corsPreflight();
 
@@ -21,7 +44,14 @@ export async function handleTrackerRoutes(pathname, request, env) {
 
   // GET /api/tracker — List all items for the authenticated Google email
   if (pathname === "/api/tracker" && request.method === "GET") {
-    const items = await getTrackerItems(email, env);
+    let items = await getTrackerItems(email, env);
+    if (items.length === 0) {
+      const backup = await readUserJsonFromHostDrive(email, "tracker", "tracker_items.json", env);
+      if (Array.isArray(backup?.items) && backup.items.length > 0) {
+        items = backup.items.map((x) => normalizeTrackerItem(x));
+        await saveTrackerItems(email, items, env);
+      }
+    }
     return jsonRes({ authenticated: true, email, count: items.length, items });
   }
 
@@ -40,12 +70,14 @@ export async function handleTrackerRoutes(pathname, request, env) {
         }
         const nextList = [...created, ...existingList];
         await saveTrackerItems(email, nextList, env);
+        scheduleTrackerDriveSync(ctx, email, nextList, env);
         return jsonRes({ ok: true, items: created, total: nextList.length });
       }
 
       const item = normalizeTrackerItem(body);
       const nextList = [item, ...existingList];
       await saveTrackerItems(email, nextList, env);
+      scheduleTrackerDriveSync(ctx, email, nextList, env);
       return jsonRes({ ok: true, item, total: nextList.length });
     } catch {
       return jsonRes({ error: "Không thể tạo mục theo dõi mới." }, 500);
@@ -96,6 +128,7 @@ export async function handleTrackerRoutes(pathname, request, env) {
 
       if (updatedCount > 0) {
         await saveTrackerItems(email, nextList, env);
+        scheduleTrackerDriveSync(ctx, email, nextList, env);
       }
       return jsonRes({ ok: true, updatedCount, items: nextList });
     } catch {
@@ -118,6 +151,7 @@ export async function handleTrackerRoutes(pathname, request, env) {
         const nextList = [...existingList];
         nextList[idx] = updated;
         await saveTrackerItems(email, nextList, env);
+        scheduleTrackerDriveSync(ctx, email, nextList, env);
         return jsonRes({ ok: true, item: updated });
       } catch {
         return jsonRes({ error: "Không thể cập nhật mục theo dõi." }, 500);
@@ -128,6 +162,7 @@ export async function handleTrackerRoutes(pathname, request, env) {
       if (idx === -1) return jsonRes({ error: "Không tìm thấy mục cần xóa." }, 404);
       const nextList = existingList.filter((it) => it.id !== id);
       await saveTrackerItems(email, nextList, env);
+      scheduleTrackerDriveSync(ctx, email, nextList, env);
       return jsonRes({ ok: true, id, total: nextList.length });
     }
   }

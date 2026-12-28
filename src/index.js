@@ -1,4 +1,5 @@
 import { handleAuthRoutes } from "./auth/auth.js";
+import { handleAdminHostDriveRoutes } from "./shared/host-drive.js";
 import { handleChatRoutes } from "./ai/chat.js";
 import { handleChatHistoryRoutes } from "./history/chat-history.js";
 import { handleSecondBrainRoutes } from "./brain/routes.js";
@@ -9,17 +10,18 @@ import { handleTranslateRoutes } from "./translate/translate.js";
 import { handleStaticPages } from "./pages/pages.js";
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const pathname = url.pathname.replace(/\/+$/, "") || "/";
 
     const handlers = [
       () => handleAuthRoutes(pathname, request, env, url),
-      () => handleSecondBrainRoutes(pathname, request, env),
-      () => handleTrackerRoutes(pathname, request, env),
-      () => handleQuickDropRoutes(pathname, request, env),
-      () => handleChatHistoryRoutes(pathname, request, env, url),
-      () => handleChatRoutes(pathname, request, env),
+      () => handleAdminHostDriveRoutes(pathname, request, env),
+      () => handleSecondBrainRoutes(pathname, request, env, ctx),
+      () => handleTrackerRoutes(pathname, request, env, ctx),
+      () => handleQuickDropRoutes(pathname, request, env, url, ctx),
+      () => handleChatHistoryRoutes(pathname, request, env, url, ctx),
+      () => handleChatRoutes(pathname, request, env, ctx),
       () => handleNotepadRoutes(pathname, request, env),
       () => handleTranslateRoutes(pathname, request, env)
     ];

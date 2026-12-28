@@ -28,14 +28,14 @@
     </div>
   </div>
 
-  <!-- Banner nhắc cấp quyền lưu tệp trên Google Drive cho phiên đăng nhập cũ -->
+  <!-- Banner thông báo trạng thái kho lưu trữ trung tâm (chỉ hiện nếu chưa kết nối kho chủ) -->
   <div id="qdDriveScopeBanner" class="qd-scope-banner hidden" role="status">
     <div class="qd-scope-text">
-      <strong>Cần cấp quyền lưu tệp Google Drive</strong>
-      <span>Để gửi ảnh gốc và tài liệu vào thư mục riêng <code>DHP_QuickDrop</code> trên Google Drive của bạn, hãy xác nhận quyền một lần.</span>
+      <strong id="qdScopeBannerTitle">Kho lưu trữ tệp đang chờ kích hoạt</strong>
+      <span id="qdScopeBannerDesc">Quản trị viên cần kết nối kho Google Drive chủ một lần để mọi tài khoản gửi ảnh gốc và tài liệu tự động không cần cấp quyền.</span>
     </div>
-    <button type="button" id="qdGrantDriveBtn" class="btn btn-primary btn-sm">
-      🔑 Kết nối Google Drive
+    <button type="button" id="qdGrantDriveBtn" class="btn btn-primary btn-sm hidden">
+      🔑 Kết nối Kho Drive chủ
     </button>
   </div>
 

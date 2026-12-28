@@ -1,5 +1,10 @@
 import { corsPreflight, jsonRes, randomId } from "../shared/http.js";
 import { resolveUserEmail } from "../shared/session.js";
+import {
+  readUserJsonFromHostDrive,
+  scheduleBackground,
+  writeUserJsonToHostDrive
+} from "../shared/host-drive.js";
 
 function escapeHtml(str = "") {
   return String(str)
@@ -67,7 +72,7 @@ function renderSharedChatHtml(record) {
 </html>`;
 }
 
-export async function handleChatHistoryRoutes(pathname, request, env, url) {
+export async function handleChatHistoryRoutes(pathname, request, env, url, ctx) {
   // 1. Tạo liên kết chia sẻ cuộc trò chuyện
   if (pathname === "/api/chat/share") {
     if (request.method === "OPTIONS") return corsPreflight();
@@ -141,11 +146,21 @@ export async function handleChatHistoryRoutes(pathname, request, env, url) {
   if (request.method === "GET") {
     try {
       const raw = await env.AUTH_SESSIONS.get(kvKey);
-      const data = raw ? JSON.parse(raw) : { threads: [] };
+      let threads = raw ? JSON.parse(raw)?.threads : null;
+      if (!Array.isArray(threads) || threads.length === 0) {
+        const backup = await readUserJsonFromHostDrive(email, "ai-chat", "chat_history.json", env);
+        if (Array.isArray(backup?.threads) && backup.threads.length > 0) {
+          threads = backup.threads;
+          await env.AUTH_SESSIONS.put(
+            kvKey,
+            JSON.stringify({ email, updatedAt: backup.updatedAt || new Date().toISOString(), threads })
+          );
+        }
+      }
       return jsonRes({
         authenticated: true,
         email,
-        threads: Array.isArray(data.threads) ? data.threads : []
+        threads: Array.isArray(threads) ? threads : []
       });
     } catch {
       return jsonRes({ authenticated: true, email, threads: [] });
@@ -174,10 +189,9 @@ export async function handleChatHistoryRoutes(pathname, request, env, url) {
           : []
       }));
 
-      await env.AUTH_SESSIONS.put(
-        kvKey,
-        JSON.stringify({ email, updatedAt: new Date().toISOString(), threads: sanitized })
-      );
+      const payload = { version: 1, email, updatedAt: new Date().toISOString(), threads: sanitized };
+      await env.AUTH_SESSIONS.put(kvKey, JSON.stringify(payload));
+      scheduleBackground(ctx, writeUserJsonToHostDrive(email, "ai-chat", "chat_history.json", payload, env));
 
       return jsonRes({ ok: true, email, count: sanitized.length });
     } catch {

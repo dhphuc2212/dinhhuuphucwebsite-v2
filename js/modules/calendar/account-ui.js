@@ -18,7 +18,7 @@ window.DhpAccountUI = (function () {
   }
 
   function openAccountModal({ Api, H, notify, login, logout }) {
-    const { isLoggedIn, userEmail, userName, userPicture, userProfile, expiresAtMs } = Api.getAuthState();
+    const { isLoggedIn, isAdmin, userEmail, userName, userPicture, userProfile, expiresAtMs } = Api.getAuthState();
     if (!isLoggedIn) {
       login();
       return;
@@ -30,11 +30,33 @@ window.DhpAccountUI = (function () {
     const expDate = expiresAtMs ? new Date(expiresAtMs).toLocaleDateString("vi-VN") : "60 ngày";
     const p = userProfile || {};
 
+    const adminHostDriveHtml = isAdmin
+      ? `
+        <div id="adminHostDriveBox" style="margin-top:16px;padding:14px;border-radius:14px;background:var(--bg-elevated);border:1px solid var(--border-color);display:flex;flex-direction:column;gap:10px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+            <span style="font-size:0.78rem;font-weight:800;color:var(--accent);letter-spacing:0.04em;">⚙️ KHO GOOGLE DRIVE TRUNG TÂM (ADMIN)</span>
+            <a id="adminHostDriveLink" href="https://drive.google.com/drive/folders/1j82Cu0s-cMwbNFlFx7fiWxw2IcmqJ63V" target="_blank" rel="noopener noreferrer" style="font-size:0.78rem;color:var(--accent);text-decoration:none;font-weight:600;">Mở thư mục ↗</a>
+          </div>
+          <div id="adminHostDriveStatus" style="font-size:0.82rem;color:var(--text-secondary);line-height:1.45;">
+            ⏳ Đang kiểm tra trạng thái kết nối Kho Drive chủ...
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <input type="text" id="adminHostFolderInput" value="https://drive.google.com/drive/folders/1j82Cu0s-cMwbNFlFx7fiWxw2IcmqJ63V" placeholder="Dán link hoặc ID thư mục Google Drive..." style="flex:1;min-width:190px;padding:7px 10px;border-radius:10px;font-size:0.82rem;" />
+            <button type="button" id="adminSaveHostFolderBtn" class="btn btn-outline btn-sm">Lưu link</button>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+            <button type="button" id="adminConnectHostDriveBtn" class="btn btn-primary btn-sm">🔑 Kết nối / Làm mới Kho Drive chủ</button>
+            <span style="font-size:0.74rem;color:var(--text-muted);">Lưu tự động QuickDrop, Second Brain, AI Chat &amp; Tracker không giới hạn.</span>
+          </div>
+        </div>
+      `
+      : "";
+
     const modal = document.createElement("div");
     modal.id = "dhpAccountModal";
     modal.className = "modal-backdrop";
     modal.innerHTML = `
-      <div class="modal-card dhp-account-modal-card" role="dialog" aria-modal="true" style="max-width:460px;text-align:left;">
+      <div class="modal-card dhp-account-modal-card" role="dialog" aria-modal="true" style="max-width:480px;max-height:90vh;overflow-y:auto;text-align:left;">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
           <span class="modal-badge">GOOGLE ACCOUNT</span>
           <button type="button" id="closeAccountModalTop" class="btn btn-outline btn-sm">✕</button>
@@ -92,6 +114,8 @@ window.DhpAccountUI = (function () {
             </div>
           </div>
         </form>
+
+        ${adminHostDriveHtml}
       </div>
     `;
 
@@ -107,6 +131,68 @@ window.DhpAccountUI = (function () {
     modal.addEventListener("click", (e) => {
       if (e.target === modal) closeModal();
     });
+
+    if (isAdmin) {
+      const statusEl = modal.querySelector("#adminHostDriveStatus");
+      const folderInput = modal.querySelector("#adminHostFolderInput");
+      const folderLink = modal.querySelector("#adminHostDriveLink");
+      const saveFolderBtn = modal.querySelector("#adminSaveHostFolderBtn");
+      const connectBtn = modal.querySelector("#adminConnectHostDriveBtn");
+
+      const renderHostStatus = (st) => {
+        if (!statusEl) return;
+        if (st?.folderUrl) {
+          if (folderInput) folderInput.value = st.folderUrl;
+          if (folderLink) folderLink.href = st.folderUrl;
+        }
+        if (st?.connected) {
+          statusEl.innerHTML = `<span style="color:#10b981;font-weight:700;">✅ Đã kết nối</span> • Tài khoản kho: <strong>${H.escapeHtml(
+            st.hostEmail || userEmail
+          )}</strong> • Thư mục: <strong>${H.escapeHtml(st.folderName || st.rootFolderId)}</strong>`;
+        } else {
+          statusEl.innerHTML = `<span style="color:#f59e0b;font-weight:700;">⚠️ Chưa kết nối Kho Drive chủ.</span> ${H.escapeHtml(
+            st?.error || "Bấm nút Kết nối bên dưới 1 lần duy nhất để kích hoạt."
+          )}`;
+        }
+      };
+
+      window.DhpApi.request("/api/admin/host-drive", { method: "GET" })
+        .then((st) => renderHostStatus(st))
+        .catch(() => {
+          if (statusEl) statusEl.textContent = "Không kiểm tra được trạng thái Kho Drive chủ.";
+        });
+
+      saveFolderBtn?.addEventListener("click", async () => {
+        const val = (folderInput?.value || "").trim();
+        if (!val) {
+          notify("Vui lòng nhập link hoặc ID thư mục Google Drive.");
+          return;
+        }
+        saveFolderBtn.disabled = true;
+        saveFolderBtn.textContent = "Đang lưu...";
+        try {
+          const res = await window.DhpApi.request("/api/admin/host-drive", {
+            method: "POST",
+            body: JSON.stringify({ folderUrl: val })
+          });
+          if (res?.ok || res?.rootFolderId) {
+            renderHostStatus(res);
+            notify(res.connected ? "✅ Đã cập nhật và xác minh thư mục Kho Drive chủ!" : "Đã lưu thư mục mới. Hãy bấm Kết nối nếu chưa xác thực.");
+          } else {
+            notify(res?.error || "Link hoặc ID thư mục Google Drive không hợp lệ.");
+          }
+        } catch {
+          notify("Lỗi kết nối máy chủ.");
+        } finally {
+          saveFolderBtn.disabled = false;
+          saveFolderBtn.textContent = "Lưu link";
+        }
+      });
+
+      connectBtn?.addEventListener("click", () => {
+        Api.connectHostDriveVault?.("quickdrop");
+      });
+    }
 
     modal.querySelector("#dhpAccountProfileForm")?.addEventListener("submit", async (e) => {
       e.preventDefault();
