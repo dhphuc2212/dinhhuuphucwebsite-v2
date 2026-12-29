@@ -1,0 +1,901 @@
+window.DhpToolsDispatchSlip = (function () {
+  const Data = window.DhpDispatchData;
+  const Export = window.DhpDispatchExport;
+  const Shared = window.DhpToolsShared;
+
+  const esc = (s) => (Shared?.esc ? Shared.esc(s) : String(s || ""));
+  const notify = (msg) => Shared?.notify?.(msg);
+
+  // Strictly in-memory state (zero localStorage)
+  let savedSlips = [];
+  let savedCustomers = [];
+  let isAuthenticated = false;
+  let currentSubTab = "editor"; // "editor" | "history"
+  let editingSlipId = "";
+  let productFilter = "";
+  let historySearch = "";
+  let isSaving = false;
+  let hasLoadedHistory = false;
+
+  // Working form state
+  let formState = createDefaultFormState();
+
+  function createDefaultRows(discountPct = 0) {
+    return Data.DEFAULT_PRODUCTS.map((p) => ({
+      code: p.code,
+      name: p.name,
+      packKg: p.packKg,
+      qtyBags: 0,
+      unitPrice: p.unitPrice,
+      discountPct: Number(discountPct) || 0,
+      note: "",
+      isCustom: false
+    }));
+  }
+
+  function createDefaultFormState() {
+    const today = Data.todayIso();
+    return {
+      warehouse: Data.DEFAULT_WAREHOUSE,
+      customerName: "",
+      receiverName: "",
+      address: "",
+      deliveryDate: today,
+      receiveDate: today,
+      phone: "",
+      generalNote: "",
+      showPricing: true,
+      customerDiscount: 0,
+      rows: createDefaultRows(0)
+    };
+  }
+
+  function getMergedCustomerCatalog() {
+    const map = new Map();
+    const all = [...(Data.DEFAULT_CUSTOMERS || []), ...(savedCustomers || [])];
+    for (const c of all) {
+      const key = Data.normalizeSearch(c?.name || "");
+      if (!key) continue;
+      map.set(key, c);
+    }
+    return Array.from(map.values());
+  }
+
+  function buildCurrentSlipPayload() {
+    const filledItems = formState.rows
+      .map((r) => Data.calcItemMetrics(r))
+      .filter((r) => String(r.name || "").trim() && Number(r.qtyBags) > 0);
+
+    return {
+      id: editingSlipId || undefined,
+      warehouse: formState.warehouse || Data.DEFAULT_WAREHOUSE,
+      customerName: formState.customerName || "",
+      receiverName: formState.receiverName || "",
+      address: formState.address || "",
+      deliveryDate: formState.deliveryDate || "",
+      receiveDate: formState.receiveDate || "",
+      phone: formState.phone || "",
+      generalNote: formState.generalNote || "",
+      showPricing: Boolean(formState.showPricing),
+      customerDiscount: Number(formState.customerDiscount) || 0,
+      items: filledItems
+    };
+  }
+
+  function loadSlipIntoForm(slip, asClone = false) {
+    editingSlipId = asClone ? "" : slip.id || "";
+    const today = Data.todayIso();
+    const baseDiscount = Number(slip.customerDiscount) || 0;
+
+    // Map existing slip items onto the 12 default products + append any custom items
+    const byName = new Map();
+    (slip.items || []).forEach((it) => {
+      const key = Data.normalizeSearch(it.name || "");
+      if (key) byName.set(key, it);
+    });
+
+    const usedKeys = new Set();
+    const rows = Data.DEFAULT_PRODUCTS.map((p) => {
+      const key = Data.normalizeSearch(p.name);
+      const match = byName.get(key);
+      if (match) {
+        usedKeys.add(key);
+        return {
+          code: p.code,
+          name: p.name,
+          packKg: Number(match.packKg) || p.packKg,
+          qtyBags: Number(match.qtyBags) || 0,
+          unitPrice: Number(match.unitPrice) >= 0 ? Number(match.unitPrice) : p.unitPrice,
+          discountPct: Number(match.discountPct) || 0,
+          note: match.note || "",
+          isCustom: false
+        };
+      }
+      return {
+        code: p.code,
+        name: p.name,
+        packKg: p.packKg,
+        qtyBags: 0,
+        unitPrice: p.unitPrice,
+        discountPct: baseDiscount,
+        note: "",
+        isCustom: false
+      };
+    });
+
+    (slip.items || []).forEach((it) => {
+      const key = Data.normalizeSearch(it.name || "");
+      if (key && !usedKeys.has(key)) {
+        rows.push({
+          code: it.code || `CUSTOM_${Date.now().toString(36)}`,
+          name: it.name || "",
+          packKg: Number(it.packKg) || 1,
+          qtyBags: Number(it.qtyBags) || 0,
+          unitPrice: Number(it.unitPrice) || 0,
+          discountPct: Number(it.discountPct) || 0,
+          note: it.note || "",
+          isCustom: true
+        });
+      }
+    });
+
+    formState = {
+      warehouse: slip.warehouse || Data.DEFAULT_WAREHOUSE,
+      customerName: slip.customerName || "",
+      receiverName: slip.receiverName || "",
+      address: slip.address || "",
+      deliveryDate: asClone ? today : slip.deliveryDate || today,
+      receiveDate: asClone ? today : slip.receiveDate || today,
+      phone: slip.phone || "",
+      generalNote: slip.generalNote || "",
+      showPricing: slip.showPricing !== undefined ? Boolean(slip.showPricing) : true,
+      customerDiscount: baseDiscount,
+      rows
+    };
+
+    currentSubTab = "editor";
+    syncAllEditorFields();
+    renderProductRows();
+    renderLiveSummaryAndPreview();
+    renderSubTabs();
+  }
+
+  function syncAllEditorFields() {
+    const setVal = (id, v) => {
+      const el = document.getElementById(id);
+      if (el) el.value = v ?? "";
+    };
+    setVal("pxkWarehouseInput", formState.warehouse);
+    setVal("pxkCustomerInput", formState.customerName);
+    setVal("pxkReceiverInput", formState.receiverName);
+    setVal("pxkAddressInput", formState.address);
+    setVal("pxkDeliveryDateInput", formState.deliveryDate);
+    setVal("pxkReceiveDateInput", formState.receiveDate);
+    setVal("pxkPhoneInput", formState.phone);
+    setVal("pxkGeneralNoteInput", formState.generalNote);
+    setVal("pxkGlobalDiscountInput", String(formState.customerDiscount || 0));
+
+    const pricingCheck = document.getElementById("pxkShowPricingCheck");
+    if (pricingCheck) pricingCheck.checked = Boolean(formState.showPricing);
+
+    const editBanner = document.getElementById("pxkEditingBanner");
+    if (editBanner) {
+      editBanner.classList.toggle("hidden", !editingSlipId);
+    }
+
+    document.querySelectorAll(".pxk-wh-chip").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.warehouse === formState.warehouse);
+    });
+  }
+
+  function renderSubTabs() {
+    const editorPanel = document.getElementById("pxkEditorPane");
+    const historyPanel = document.getElementById("pxkHistoryPane");
+    const editorBtn = document.getElementById("pxkTabEditorBtn");
+    const historyBtn = document.getElementById("pxkTabHistoryBtn");
+    const countBadge = document.getElementById("pxkHistoryCountBadge");
+
+    if (countBadge) countBadge.textContent = String(savedSlips.length);
+    editorBtn?.classList.toggle("active", currentSubTab === "editor");
+    historyBtn?.classList.toggle("active", currentSubTab === "history");
+    editorPanel?.classList.toggle("hidden", currentSubTab !== "editor");
+    historyPanel?.classList.toggle("hidden", currentSubTab !== "history");
+
+    if (currentSubTab === "history") {
+      renderHistoryList();
+    }
+  }
+
+  function renderLiveSummaryAndPreview() {
+    const slip = buildCurrentSlipPayload();
+    const { itemCount, totalBags, totalKg, totalAmount } = Data.computeSlipTotals(slip.items);
+
+    const countEl = document.getElementById("pxkStatItems");
+    const bagsEl = document.getElementById("pxkStatBags");
+    const kgEl = document.getElementById("pxkStatKg");
+    const totalEl = document.getElementById("pxkStatAmount");
+
+    if (countEl) countEl.textContent = `${itemCount} mã`;
+    if (bagsEl) bagsEl.textContent = `${Data.formatNumber(totalBags)} gói`;
+    if (kgEl) kgEl.textContent = `${Data.formatNumber(totalKg)} kg`;
+    if (totalEl) {
+      totalEl.textContent = slip.showPricing
+        ? `${Data.formatCurrency(totalAmount)} đ`
+        : "Đang ẩn giá tiền";
+    }
+
+    const previewMount = document.getElementById("pxkLivePreviewPaper");
+    if (previewMount) {
+      previewMount.innerHTML = Export.buildSlipPreviewHtml(slip);
+    }
+
+    // Update pricing column visibility highlight on editor table
+    const tableWrap = document.getElementById("pxkItemsEditorWrap");
+    if (tableWrap) {
+      tableWrap.classList.toggle("is-pricing-hidden", !formState.showPricing);
+    }
+  }
+
+  function updateSingleRowComputedCells(rowIdx) {
+    const tr = document.querySelector(`#pxkProductRowsBody tr[data-row-idx="${rowIdx}"]`);
+    const row = formState.rows[rowIdx];
+    if (!tr || !row) return;
+
+    const m = Data.calcItemMetrics(row);
+    tr.classList.toggle("is-filled", m.qtyBags > 0);
+
+    const kgEl = tr.querySelector(".pxk-cell-kg");
+    const afterEl = tr.querySelector(".pxk-cell-after");
+    const totalEl = tr.querySelector(".pxk-cell-total");
+
+    if (kgEl) kgEl.textContent = Data.formatNumber(m.totalKg);
+    if (afterEl) afterEl.textContent = formState.showPricing ? Data.formatCurrency(m.discountedPrice) : "—";
+    if (totalEl) totalEl.textContent = formState.showPricing && m.qtyBags > 0 ? Data.formatCurrency(m.lineTotal) : "—";
+  }
+
+  function renderProductRows() {
+    const tbody = document.getElementById("pxkProductRowsBody");
+    if (!tbody) return;
+
+    const q = Data.normalizeSearch(productFilter);
+    const showPricing = Boolean(formState.showPricing);
+
+    const html = formState.rows
+      .map((row, idx) => {
+        if (q && !Data.normalizeSearch(row.name).includes(q)) return "";
+        const m = Data.calcItemMetrics(row);
+        const isFilled = m.qtyBags > 0;
+        const nameCell = row.isCustom
+          ? `<div class="pxk-custom-name-wrap">
+               <input type="text" class="pxk-cell-input pxk-name-input" data-field="name" data-idx="${idx}" value="${esc(row.name)}" placeholder="Nhập tên sản phẩm..." />
+               <button type="button" class="pxk-del-row-btn" data-remove-row="${idx}" title="Xóa dòng này">✕</button>
+             </div>`
+          : `<span class="pxk-fixed-prod-name">${esc(row.name)}</span>`;
+
+        const packCell = row.isCustom
+          ? `<input type="number" class="pxk-cell-input pxk-num-input" data-field="packKg" data-idx="${idx}" value="${m.packKg}" min="0" step="0.5" />`
+          : `<span>${Data.formatNumber(m.packKg)}</span>`;
+
+        return `
+          <tr data-row-idx="${idx}" class="${isFilled ? "is-filled" : ""}">
+            <td class="pxk-ed-c">${idx + 1}</td>
+            <td class="pxk-ed-name">${nameCell}</td>
+            <td class="pxk-ed-c">${packCell}</td>
+            <td class="pxk-ed-c">
+              <input
+                type="number"
+                class="pxk-cell-input pxk-qty-input"
+                data-field="qtyBags"
+                data-idx="${idx}"
+                value="${m.qtyBags > 0 ? m.qtyBags : ""}"
+                placeholder="0"
+                min="0"
+                step="any"
+                inputmode="decimal"
+              />
+            </td>
+            <td class="pxk-ed-c pxk-cell-kg">${Data.formatNumber(m.totalKg)}</td>
+            <td class="pxk-ed-r pxk-pricing-col">
+              <input
+                type="number"
+                class="pxk-cell-input pxk-price-input"
+                data-field="unitPrice"
+                data-idx="${idx}"
+                value="${m.unitPrice}"
+                min="0"
+                step="500"
+              />
+            </td>
+            <td class="pxk-ed-c pxk-pricing-col">
+              <input
+                type="number"
+                class="pxk-cell-input pxk-disc-input"
+                data-field="discountPct"
+                data-idx="${idx}"
+                value="${m.discountPct}"
+                min="0"
+                max="100"
+                step="0.5"
+              />
+            </td>
+            <td class="pxk-ed-r pxk-pricing-col pxk-cell-after">${showPricing ? Data.formatCurrency(m.discountedPrice) : "—"}</td>
+            <td class="pxk-ed-r pxk-pricing-col pxk-cell-total">${showPricing && m.qtyBags > 0 ? Data.formatCurrency(m.lineTotal) : "—"}</td>
+            <td class="pxk-ed-note">
+              <input
+                type="text"
+                class="pxk-cell-input pxk-note-input"
+                data-field="note"
+                data-idx="${idx}"
+                value="${esc(row.note || "")}"
+                placeholder="Ghi chú..."
+              />
+            </td>
+          </tr>
+        `;
+      })
+      .join("");
+
+    tbody.innerHTML =
+      html ||
+      `<tr><td colspan="10" style="text-align:center;padding:16px;color:var(--text-muted);">Không có sản phẩm nào khớp với từ khóa "${esc(productFilter)}".</td></tr>`;
+
+    tbody.querySelectorAll("input[data-field]").forEach((inp) => {
+      inp.addEventListener("input", () => {
+        const idx = Number(inp.dataset.idx);
+        const field = inp.dataset.field;
+        const row = formState.rows[idx];
+        if (!row) return;
+
+        if (field === "name" || field === "note") {
+          row[field] = inp.value;
+        } else {
+          const val = parseFloat(inp.value);
+          row[field] = Number.isFinite(val) && val >= 0 ? val : 0;
+          if (field === "discountPct" && row[field] > 100) row[field] = 100;
+        }
+
+        updateSingleRowComputedCells(idx);
+        renderLiveSummaryAndPreview();
+      });
+
+      // Enter key on Qty input jumps directly to the next row's Qty input for rapid entry
+      if (inp.dataset.field === "qtyBags") {
+        inp.addEventListener("keydown", (e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            const allQty = Array.from(tbody.querySelectorAll('input[data-field="qtyBags"]'));
+            const curPos = allQty.indexOf(inp);
+            if (curPos >= 0 && curPos + 1 < allQty.length) {
+              allQty[curPos + 1].focus();
+              allQty[curPos + 1].select();
+            }
+          }
+        });
+      }
+    });
+
+    tbody.querySelectorAll("[data-remove-row]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const idx = Number(btn.dataset.removeRow);
+        if (Number.isInteger(idx) && formState.rows[idx]?.isCustom) {
+          formState.rows.splice(idx, 1);
+          renderProductRows();
+          renderLiveSummaryAndPreview();
+        }
+      });
+    });
+  }
+
+  function renderCustomerSuggestions(queryText) {
+    const box = document.getElementById("pxkCustomerSuggestBox");
+    if (!box) return;
+
+    const catalog = getMergedCustomerCatalog();
+    if (!catalog.length) {
+      box.classList.add("hidden");
+      box.innerHTML = "";
+      return;
+    }
+
+    const q = Data.normalizeSearch(queryText);
+    const matched = q
+      ? catalog.filter((c) => Data.normalizeSearch(c.name).includes(q)).slice(0, 8)
+      : catalog.slice(0, 8);
+
+    if (!matched.length) {
+      box.classList.add("hidden");
+      box.innerHTML = "";
+      return;
+    }
+
+    box.classList.remove("hidden");
+    box.innerHTML = matched
+      .map(
+        (c, i) => `
+        <button type="button" class="pxk-suggest-item" data-cust-idx="${i}">
+          <span class="pxk-suggest-name">${esc(c.name)}</span>
+          <span class="pxk-suggest-badge">CK ${esc(Data.formatPercent(c.discountPct))}</span>
+        </button>`
+      )
+      .join("");
+
+    box.querySelectorAll(".pxk-suggest-item").forEach((btn) => {
+      btn.addEventListener("mousedown", (e) => {
+        e.preventDefault();
+        const picked = matched[Number(btn.dataset.custIdx)];
+        if (!picked) return;
+        applySelectedCustomer(picked);
+        box.classList.add("hidden");
+      });
+    });
+  }
+
+  function applySelectedCustomer(cust) {
+    formState.customerName = cust.name || "";
+    if (cust.receiverName) formState.receiverName = cust.receiverName;
+    if (cust.address) formState.address = cust.address;
+    if (cust.phone) formState.phone = cust.phone;
+    const disc = Math.min(100, Math.max(0, Number(cust.discountPct) || 0));
+    formState.customerDiscount = disc;
+    formState.rows.forEach((r) => {
+      r.discountPct = disc;
+    });
+
+    syncAllEditorFields();
+    renderProductRows();
+    renderLiveSummaryAndPreview();
+    notify(`Đã chọn khách "${cust.name}" — tự áp dụng chiết khấu ${Data.formatPercent(disc)}.`);
+  }
+
+  async function handleSaveCustomerPreset() {
+    if (!isAuthenticated) {
+      notify("Vui lòng đăng nhập Google để lưu khách hàng & mức chiết khấu.");
+      return;
+    }
+    const name = String(formState.customerName || "").trim();
+    if (!name) {
+      notify("Hãy nhập tên khách hàng trước khi lưu.");
+      return;
+    }
+    try {
+      const res = await window.DhpApi.request("/api/dispatch/customers", {
+        method: "POST",
+        body: JSON.stringify({
+          customer: {
+            name,
+            discountPct: Number(formState.customerDiscount) || 0,
+            receiverName: formState.receiverName || "",
+            address: formState.address || "",
+            phone: formState.phone || ""
+          }
+        })
+      });
+      if (res?.ok) {
+        savedCustomers = Array.isArray(res.customers) ? res.customers : savedCustomers;
+        notify(`✅ Đã lưu "${name}" (CK ${Data.formatPercent(formState.customerDiscount)}) để gợi ý lần sau!`);
+      } else {
+        notify(res?.error || "Không thể lưu khách hàng lúc này.");
+      }
+    } catch {
+      notify("Lỗi kết nối khi lưu khách hàng.");
+    }
+  }
+
+  async function fetchHistory({ silent = true } = {}) {
+    try {
+      const res = await window.DhpApi.request("/api/dispatch", { method: "GET" });
+      isAuthenticated = Boolean(res?.authenticated);
+      savedSlips = Array.isArray(res?.slips) ? res.slips : [];
+      savedCustomers = Array.isArray(res?.customers) ? res.customers : [];
+      hasLoadedHistory = true;
+      renderSubTabs();
+      updateAuthNotice();
+    } catch {
+      if (!silent) notify("Không tải được lịch sử phiếu xuất kho.");
+    }
+  }
+
+  function updateAuthNotice() {
+    const authPill = document.getElementById("pxkAuthStatusPill");
+    if (!authPill) return;
+    const auth = window.CalendarApi?.getAuthState?.();
+    if (isAuthenticated || auth?.isLoggedIn) {
+      authPill.textContent = `☁️ Đồng bộ lịch sử theo tài khoản (${auth?.userEmail || "Google"})`;
+      authPill.classList.remove("is-guest");
+    } else {
+      authPill.textContent = "Đăng nhập Google để lưu lịch sử phiếu xuất kho";
+      authPill.classList.add("is-guest");
+    }
+  }
+
+  async function handleSaveSlip({ silent = false } = {}) {
+    const payload = buildCurrentSlipPayload();
+    if (!payload.items.length) {
+      if (!silent) notify("Vui lòng nhập số lượng (gói) > 0 cho ít nhất 1 sản phẩm trước khi lưu.");
+      return null;
+    }
+    if (!isAuthenticated) {
+      if (!silent) notify("Bạn chưa đăng nhập Google nên chưa lưu được lịch sử (vẫn có thể Xuất Excel/PDF bình thường).");
+      return null;
+    }
+    if (isSaving) return null;
+    isSaving = true;
+
+    const btn = document.getElementById("pxkSaveSlipBtn");
+    const oldText = btn?.textContent || "💾 Lưu phiếu";
+    if (btn && !silent) {
+      btn.disabled = true;
+      btn.textContent = "Đang lưu...";
+    }
+
+    try {
+      const res = await window.DhpApi.request("/api/dispatch", {
+        method: "POST",
+        body: JSON.stringify(payload)
+      });
+      if (res?.ok && res.slip) {
+        editingSlipId = res.slip.id;
+        savedSlips = [res.slip, ...savedSlips.filter((s) => s.id !== res.slip.id)];
+        syncAllEditorFields();
+        renderSubTabs();
+        if (!silent) notify("✅ Đã lưu Phiếu xuất kho vào lịch sử tài khoản!");
+        return res.slip;
+      }
+      if (!silent) notify(res?.error || "Không thể lưu phiếu xuất kho.");
+      return null;
+    } catch {
+      if (!silent) notify("Lỗi kết nối khi lưu phiếu xuất kho.");
+      return null;
+    } finally {
+      isSaving = false;
+      if (btn && !silent) {
+        btn.disabled = false;
+        btn.textContent = oldText;
+      }
+    }
+  }
+
+  async function handleDeleteSlip(id) {
+    const slip = savedSlips.find((s) => s.id === id);
+    if (!slip) return;
+    if (!window.confirm(`Xóa vĩnh viễn phiếu xuất kho của "${slip.customerName || "Khách lẻ"}" (${Data.formatDateDisplay(slip.deliveryDate)})?`)) {
+      return;
+    }
+    try {
+      const res = await window.DhpApi.request(`/api/dispatch/${encodeURIComponent(id)}`, {
+        method: "DELETE"
+      });
+      if (res?.ok) {
+        savedSlips = savedSlips.filter((s) => s.id !== id);
+        if (editingSlipId === id) {
+          editingSlipId = "";
+          syncAllEditorFields();
+        }
+        renderSubTabs();
+        notify("🗑️ Đã xóa phiếu xuất kho.");
+      } else {
+        notify(res?.error || "Không thể xóa phiếu lúc này.");
+      }
+    } catch {
+      notify("Lỗi kết nối khi xóa phiếu.");
+    }
+  }
+
+  function renderHistoryList() {
+    const listEl = document.getElementById("pxkHistoryList");
+    if (!listEl) return;
+
+    if (!isAuthenticated) {
+      listEl.innerHTML = `
+        <div class="pxk-history-empty">
+          <strong>Chưa đăng nhập tài khoản Google</strong>
+          <p>Đăng nhập Google để tự động lưu lịch sử các phiếu xuất kho, mở sửa, nhân bản và xuất lại Excel/PDF trên mọi thiết bị.</p>
+          <button type="button" id="pxkLoginHistoryBtn" class="btn btn-primary btn-sm">Đăng nhập Google →</button>
+        </div>`;
+      listEl.querySelector("#pxkLoginHistoryBtn")?.addEventListener("click", () => {
+        window.CalendarApi?.login?.(true, "tools");
+      });
+      return;
+    }
+
+    const q = Data.normalizeSearch(historySearch);
+    const filtered = q
+      ? savedSlips.filter((s) => {
+          const itemNames = (s.items || []).map((i) => i.name).join(" ");
+          const hay = Data.normalizeSearch(
+            `${s.customerName || ""} ${s.receiverName || ""} ${s.warehouse || ""} ${s.deliveryDate || ""} ${s.phone || ""} ${itemNames}`
+          );
+          return hay.includes(q);
+        })
+      : savedSlips;
+
+    if (!filtered.length) {
+      listEl.innerHTML = q
+        ? `<div class="pxk-history-empty"><p>Không tìm thấy phiếu nào khớp với "<strong>${esc(historySearch)}</strong>".</p></div>`
+        : `<div class="pxk-history-empty"><strong>Chưa có phiếu xuất kho nào được lưu</strong><p>Khi bạn bấm "💾 Lưu phiếu" (hoặc xuất Excel/PDF), phiếu sẽ xuất hiện tại đây để mở lại hoặc nhân bản nhanh.</p></div>`;
+      return;
+    }
+
+    listEl.innerHTML = filtered
+      .map((s) => {
+        const totals = s.totals || Data.computeSlipTotals(s.items || []);
+        const summaryItems = (s.items || [])
+          .slice(0, 3)
+          .map((i) => `${i.name} (×${Data.formatNumber(i.qtyBags)})`)
+          .join(", ");
+        const moreCount = (s.items || []).length > 3 ? ` +${s.items.length - 3} mã` : "";
+        const moneyBadge = s.showPricing
+          ? `<span class="pxk-hist-money">${Data.formatCurrency(totals.totalAmount)} đ</span>`
+          : `<span class="pxk-hist-noprice">Không hiện giá</span>`;
+
+        return `
+          <div class="pxk-hist-card">
+            <div class="pxk-hist-top">
+              <div class="pxk-hist-main">
+                <div class="pxk-hist-customer">${esc(s.customerName || "Khách lẻ (chưa nhập tên)")}</div>
+                <div class="pxk-hist-meta">
+                  <span>🏭 ${esc(s.warehouse || Data.DEFAULT_WAREHOUSE)}</span>
+                  <span>📅 Giao: ${esc(Data.formatDateDisplay(s.deliveryDate) || "—")}</span>
+                  ${s.phone ? `<span>📞 ${esc(s.phone)}</span>` : ""}
+                </div>
+              </div>
+              <div class="pxk-hist-right">
+                ${moneyBadge}
+                <div class="pxk-hist-qty">${totals.itemCount || (s.items || []).length} mã • ${Data.formatNumber(totals.totalBags)} gói • ${Data.formatNumber(totals.totalKg)} kg</div>
+              </div>
+            </div>
+            <div class="pxk-hist-items-line">${esc(summaryItems + moreCount)}</div>
+            <div class="pxk-hist-actions">
+              <button type="button" class="btn btn-outline btn-sm" data-pxk-edit="${esc(s.id)}">✏️ Mở / Sửa</button>
+              <button type="button" class="btn btn-outline btn-sm" data-pxk-clone="${esc(s.id)}">📋 Nhân bản</button>
+              <button type="button" class="btn btn-outline btn-sm" data-pxk-xlsx="${esc(s.id)}">📗 Excel</button>
+              <button type="button" class="btn btn-outline btn-sm" data-pxk-pdf="${esc(s.id)}">📕 PDF</button>
+              <button type="button" class="btn btn-outline btn-sm pxk-btn-danger" data-pxk-del="${esc(s.id)}">🗑️ Xóa</button>
+            </div>
+          </div>`;
+      })
+      .join("");
+
+    listEl.querySelectorAll("[data-pxk-edit]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const slip = savedSlips.find((x) => x.id === btn.dataset.pxkEdit);
+        if (slip) {
+          loadSlipIntoForm(slip, false);
+          notify("Đã mở phiếu để chỉnh sửa.");
+        }
+      });
+    });
+
+    listEl.querySelectorAll("[data-pxk-clone]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const slip = savedSlips.find((x) => x.id === btn.dataset.pxkClone);
+        if (slip) {
+          loadSlipIntoForm(slip, true);
+          notify("Đã nhân bản sang phiếu mới (ngày hôm nay).");
+        }
+      });
+    });
+
+    listEl.querySelectorAll("[data-pxk-xlsx]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const slip = savedSlips.find((x) => x.id === btn.dataset.pxkXlsx);
+        if (!slip) return;
+        await runExportAction(btn, () => Export.exportToExcel(slip), "✅ Đã xuất lại file Excel A4 ngang!");
+      });
+    });
+
+    listEl.querySelectorAll("[data-pxk-pdf]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const slip = savedSlips.find((x) => x.id === btn.dataset.pxkPdf);
+        if (!slip) return;
+        await runExportAction(btn, () => Export.exportToPdf(slip), "✅ Đã xuất lại file PDF A4 ngang!");
+      });
+    });
+
+    listEl.querySelectorAll("[data-pxk-del]").forEach((btn) => {
+      btn.addEventListener("click", () => handleDeleteSlip(btn.dataset.pxkDel));
+    });
+  }
+
+  async function runExportAction(btn, fn, successMsg) {
+    const oldText = btn?.textContent || "";
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "⏳ Đang tạo...";
+    }
+    try {
+      await fn();
+      notify(successMsg);
+    } catch (err) {
+      notify(err?.message || "Không thể xuất file lúc này.");
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = oldText;
+      }
+    }
+  }
+
+  function bindEvents() {
+    if (!document.getElementById("toolGroupDispatch")) return;
+
+    document.getElementById("pxkTabEditorBtn")?.addEventListener("click", () => {
+      currentSubTab = "editor";
+      renderSubTabs();
+    });
+    document.getElementById("pxkTabHistoryBtn")?.addEventListener("click", () => {
+      currentSubTab = "history";
+      renderSubTabs();
+      if (!hasLoadedHistory) fetchHistory({ silent: false });
+    });
+
+    // Warehouse quick chips & editable input
+    document.querySelectorAll(".pxk-wh-chip").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        formState.warehouse = btn.dataset.warehouse || Data.DEFAULT_WAREHOUSE;
+        syncAllEditorFields();
+        renderLiveSummaryAndPreview();
+      });
+    });
+
+    document.getElementById("pxkWarehouseInput")?.addEventListener("input", (e) => {
+      formState.warehouse = e.target.value;
+      document.querySelectorAll(".pxk-wh-chip").forEach((btn) => {
+        btn.classList.toggle("active", btn.dataset.warehouse === formState.warehouse);
+      });
+      renderLiveSummaryAndPreview();
+    });
+
+    // Fast-type customer input with instant autocomplete suggestions
+    const custInput = document.getElementById("pxkCustomerInput");
+    if (custInput) {
+      custInput.addEventListener("input", (e) => {
+        formState.customerName = e.target.value;
+        renderCustomerSuggestions(formState.customerName);
+        renderLiveSummaryAndPreview();
+      });
+      custInput.addEventListener("focus", () => {
+        renderCustomerSuggestions(formState.customerName);
+      });
+      custInput.addEventListener("blur", () => {
+        setTimeout(() => {
+          document.getElementById("pxkCustomerSuggestBox")?.classList.add("hidden");
+        }, 160);
+      });
+    }
+
+    document.getElementById("pxkSaveCustomerBtn")?.addEventListener("click", handleSaveCustomerPreset);
+
+    // Other metadata inputs
+    const bindSimple = (id, key) => {
+      document.getElementById(id)?.addEventListener("input", (e) => {
+        formState[key] = e.target.value;
+        renderLiveSummaryAndPreview();
+      });
+    };
+    bindSimple("pxkReceiverInput", "receiverName");
+    bindSimple("pxkAddressInput", "address");
+    bindSimple("pxkDeliveryDateInput", "deliveryDate");
+    bindSimple("pxkReceiveDateInput", "receiveDate");
+    bindSimple("pxkPhoneInput", "phone");
+    bindSimple("pxkGeneralNoteInput", "generalNote");
+
+    // Global customer discount (%) -> applies cleanly across all product rows
+    document.getElementById("pxkGlobalDiscountInput")?.addEventListener("input", (e) => {
+      const val = parseFloat(e.target.value);
+      const clean = Number.isFinite(val) ? Math.min(100, Math.max(0, val)) : 0;
+      formState.customerDiscount = clean;
+      formState.rows.forEach((r) => {
+        r.discountPct = clean;
+      });
+      renderProductRows();
+      renderLiveSummaryAndPreview();
+    });
+
+    // Pricing visibility toggle
+    document.getElementById("pxkShowPricingCheck")?.addEventListener("change", (e) => {
+      formState.showPricing = Boolean(e.target.checked);
+      renderProductRows();
+      renderLiveSummaryAndPreview();
+    });
+
+    // Product quick filter & actions
+    document.getElementById("pxkProductFilterInput")?.addEventListener("input", (e) => {
+      productFilter = e.target.value || "";
+      renderProductRows();
+    });
+
+    document.getElementById("pxkAddCustomRowBtn")?.addEventListener("click", () => {
+      formState.rows.push({
+        code: `CUSTOM_${Date.now().toString(36)}`,
+        name: "",
+        packKg: 1,
+        qtyBags: 1,
+        unitPrice: 0,
+        discountPct: Number(formState.customerDiscount) || 0,
+        note: "",
+        isCustom: true
+      });
+      productFilter = "";
+      const fInput = document.getElementById("pxkProductFilterInput");
+      if (fInput) fInput.value = "";
+      renderProductRows();
+      renderLiveSummaryAndPreview();
+      const customInputs = document.querySelectorAll("#pxkProductRowsBody .pxk-name-input");
+      customInputs[customInputs.length - 1]?.focus();
+    });
+
+    document.getElementById("pxkResetQtyBtn")?.addEventListener("click", () => {
+      formState.rows.forEach((r) => {
+        r.qtyBags = 0;
+        r.note = "";
+      });
+      renderProductRows();
+      renderLiveSummaryAndPreview();
+      notify("Đã đưa số lượng các mã về 0.");
+    });
+
+    document.getElementById("pxkNewSlipBtn")?.addEventListener("click", () => {
+      editingSlipId = "";
+      formState = createDefaultFormState();
+      syncAllEditorFields();
+      renderProductRows();
+      renderLiveSummaryAndPreview();
+      notify("Đã tạo phiếu xuất kho trắng mới.");
+    });
+
+    document.getElementById("pxkSaveSlipBtn")?.addEventListener("click", () => handleSaveSlip({ silent: false }));
+
+    document.getElementById("pxkExportExcelBtn")?.addEventListener("click", async (e) => {
+      const btn = e.currentTarget;
+      const slip = buildCurrentSlipPayload();
+      await runExportAction(btn, async () => {
+        await Export.exportToExcel(slip);
+        if (isAuthenticated) handleSaveSlip({ silent: true });
+      }, "✅ Đã tải xuống Phiếu xuất kho Excel (.xlsx) chuẩn A4 ngang!");
+    });
+
+    document.getElementById("pxkExportPdfBtn")?.addEventListener("click", async (e) => {
+      const btn = e.currentTarget;
+      const slip = buildCurrentSlipPayload();
+      await runExportAction(btn, async () => {
+        await Export.exportToPdf(slip);
+        if (isAuthenticated) handleSaveSlip({ silent: true });
+      }, "✅ Đã tải xuống Phiếu xuất kho PDF chuẩn A4 ngang!");
+    });
+
+    document.getElementById("pxkPrintA4Btn")?.addEventListener("click", () => {
+      try {
+        Export.printSlipA4(buildCurrentSlipPayload());
+      } catch (err) {
+        notify(err?.message || "Không mở được cửa sổ in.");
+      }
+    });
+
+    document.getElementById("pxkHistorySearchInput")?.addEventListener("input", (e) => {
+      historySearch = e.target.value || "";
+      renderHistoryList();
+    });
+
+    document.getElementById("pxkRefreshHistoryBtn")?.addEventListener("click", () => {
+      fetchHistory({ silent: false });
+    });
+
+    syncAllEditorFields();
+    renderProductRows();
+    renderLiveSummaryAndPreview();
+    renderSubTabs();
+    updateAuthNotice();
+  }
+
+  async function onActivate() {
+    updateAuthNotice();
+    await fetchHistory({ silent: true });
+  }
+
+  return {
+    bindEvents,
+    onActivate,
+    fetchHistory
+  };
+})();

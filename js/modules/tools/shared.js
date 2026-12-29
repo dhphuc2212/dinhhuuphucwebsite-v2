@@ -133,6 +133,22 @@ window.DhpToolsShared = (function () {
   }
 
 
+  async function ensureExcelJsLib() {
+    await loadScriptWithFallbacks(() => Boolean(window.ExcelJS), [
+      "https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js",
+      "https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"
+    ]);
+    return window.ExcelJS;
+  }
+
+  async function ensureHtml2CanvasLib() {
+    await loadScriptWithFallbacks(() => typeof window.html2canvas === "function", [
+      "https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js",
+      "https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"
+    ]);
+    return window.html2canvas;
+  }
+
   return {
     esc,
     notify,
@@ -144,6 +160,8 @@ window.DhpToolsShared = (function () {
     ensurePdfJs,
     ensurePdfJsLib: ensurePdfJs,
     ensureXlsxLib,
+    ensureExcelJsLib,
+    ensureHtml2CanvasLib,
     ensureJsZipLib,
     ensureQrLib
   };

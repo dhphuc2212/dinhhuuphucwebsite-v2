@@ -27,6 +27,7 @@
       <button type="button" class="tool-cat-btn" data-tool-cat="auth">🔐 4. 2FA TOTP & QR</button>
       <button type="button" class="tool-cat-btn" data-tool-cat="media">🖼️ 5. Ảnh & ZIP</button>
       <button type="button" class="tool-cat-btn" data-tool-cat="drive">☁️ 6. Google Drive</button>
+      <button type="button" class="tool-cat-btn" data-tool-cat="dispatch">📦 7. Phiếu Xuất Kho</button>
     </div>
 
     <!-- =========================================================
@@ -480,6 +481,230 @@
           </div>
 
           <div id="driveCopyLogBox" class="drive-copy-log" aria-live="polite">Chưa có nhật ký sao chép.</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- =========================================================
+         NHÓM 7: TẠO PHIẾU XUẤT KHO (EXCEL & PDF A4 NGANG)
+         ========================================================= -->
+    <div id="toolGroupDispatch" class="tool-cat-panel hidden">
+      <div class="tool-card tool-card-wide pxk-shell-card" data-tool-keywords="phieu xuat kho excel pdf a4 ngang gao ong du chiet khau khach hang kho hang">
+        <div class="pxk-header-bar">
+          <div>
+            <div class="tool-card-head" style="margin-bottom:6px;">
+              <span class="tool-badge">KHO HÀNG • CHUẨN A4 NGANG</span>
+              <span id="pxkAuthStatusPill" class="pxk-auth-pill">Đang kiểm tra tài khoản...</span>
+            </div>
+            <h4 style="margin:0;">📦 Tạo Phiếu Xuất Kho — Xuất Excel (.xlsx) &amp; PDF A4 Ngang</h4>
+            <p class="tool-desc" style="margin:4px 0 0;">
+              Điền số lượng gói cho các mã cần xuất — chỉ những mã có số lượng &gt; 0 mới xuất ra phiếu, tự động tính kg, giá sau chiết khấu và thành tiền.
+            </p>
+          </div>
+
+          <div class="pxk-subtabs" role="tablist" aria-label="Chế độ Phiếu xuất kho">
+            <button type="button" id="pxkTabEditorBtn" class="pxk-subtab-btn active">📝 Tạo / Sửa phiếu</button>
+            <button type="button" id="pxkTabHistoryBtn" class="pxk-subtab-btn">
+              📚 Lịch sử đã lưu <span id="pxkHistoryCountBadge" class="pxk-count-badge">0</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- PANE 1: TRÌNH TẠO & CHỈNH SỬA PHIẾU -->
+        <div id="pxkEditorPane" class="pxk-editor-pane">
+          <div id="pxkEditingBanner" class="pxk-editing-banner hidden">
+            <span>✏️ Đang mở chỉnh sửa một phiếu cũ từ lịch sử. Bấm <strong>Lưu phiếu</strong> để cập nhật hoặc <strong>Phiếu mới</strong> để tạo phiếu trắng.</span>
+          </div>
+
+          <!-- Thanh công cụ xuất & lưu -->
+          <div class="pxk-action-bar">
+            <button type="button" id="pxkNewSlipBtn" class="btn btn-outline btn-sm">✨ Phiếu mới</button>
+            <button type="button" id="pxkSaveSlipBtn" class="btn btn-outline btn-sm">💾 Lưu phiếu</button>
+            <div class="pxk-action-spacer"></div>
+            <button type="button" id="pxkExportExcelBtn" class="btn btn-primary btn-sm">📗 Xuất Excel (.xlsx)</button>
+            <button type="button" id="pxkExportPdfBtn" class="btn btn-primary btn-sm">📕 Xuất PDF (A4 ngang)</button>
+            <button type="button" id="pxkPrintA4Btn" class="btn btn-outline btn-sm">🖨️ In A4 ngang</button>
+          </div>
+
+          <!-- Khu vực chọn kho + thông tin khách hàng -->
+          <div class="pxk-meta-section">
+            <div class="pxk-warehouse-bar">
+              <div class="pxk-wh-label">🏭 Kho xuất hàng:</div>
+              <div class="pxk-wh-chips" role="group" aria-label="Chọn nhanh kho hàng">
+                <button type="button" class="pxk-wh-chip active" data-warehouse="Tại kho hàng TP. Hồ Chí Minh">TP. Hồ Chí Minh</button>
+                <button type="button" class="pxk-wh-chip" data-warehouse="Tại kho hàng Hà Nội">Hà Nội</button>
+                <button type="button" class="pxk-wh-chip" data-warehouse="Tại kho hàng Phú Quốc">Phú Quốc</button>
+                <button type="button" class="pxk-wh-chip" data-warehouse="Tại kho hàng Kinh Mới">Kinh Mới</button>
+              </div>
+              <input
+                type="text"
+                id="pxkWarehouseInput"
+                class="tool-field pxk-wh-input"
+                value="Tại kho hàng TP. Hồ Chí Minh"
+                placeholder="Nhập tên kho xuất hàng..."
+                autocomplete="off"
+              />
+            </div>
+
+            <div class="pxk-meta-grid">
+              <div class="pxk-field-wrap pxk-customer-field">
+                <label class="mini-label" for="pxkCustomerInput">Khách hàng (nhập nhanh hoặc chọn gợi ý)</label>
+                <div class="pxk-suggest-anchor">
+                  <input
+                    type="text"
+                    id="pxkCustomerInput"
+                    class="tool-field"
+                    placeholder="VD: Đại lý Cô Hoa..."
+                    autocomplete="off"
+                  />
+                  <div id="pxkCustomerSuggestBox" class="pxk-suggest-box hidden" role="listbox"></div>
+                </div>
+              </div>
+
+              <div class="pxk-field-wrap">
+                <label class="mini-label" for="pxkGlobalDiscountInput">Chiết khấu khách hàng (%)</label>
+                <div class="pxk-discount-row">
+                  <input
+                    type="number"
+                    id="pxkGlobalDiscountInput"
+                    class="tool-field"
+                    value="0"
+                    min="0"
+                    max="100"
+                    step="0.5"
+                    placeholder="0"
+                  />
+                  <button type="button" id="pxkSaveCustomerBtn" class="btn btn-outline btn-sm" title="Lưu khách hàng này kèm % chiết khấu để lần sau gõ nhanh là tự gợi ý">
+                    ＋ Lưu khách
+                  </button>
+                </div>
+              </div>
+
+              <div class="pxk-field-wrap">
+                <label class="mini-label" for="pxkDeliveryDateInput">Ngày giao hàng</label>
+                <input type="date" id="pxkDeliveryDateInput" class="tool-field" />
+              </div>
+
+              <div class="pxk-field-wrap">
+                <label class="mini-label" for="pxkReceiverInput">Người nhận</label>
+                <input type="text" id="pxkReceiverInput" class="tool-field" placeholder="Tên người nhận hàng..." autocomplete="off" />
+              </div>
+
+              <div class="pxk-field-wrap">
+                <label class="mini-label" for="pxkPhoneInput">Số điện thoại (SĐT)</label>
+                <input type="tel" id="pxkPhoneInput" class="tool-field" placeholder="09xx xxx xxx" autocomplete="off" />
+              </div>
+
+              <div class="pxk-field-wrap">
+                <label class="mini-label" for="pxkReceiveDateInput">Ngày nhận hàng</label>
+                <input type="date" id="pxkReceiveDateInput" class="tool-field" />
+              </div>
+
+              <div class="pxk-field-wrap pxk-span-2">
+                <label class="mini-label" for="pxkAddressInput">Địa chỉ giao hàng</label>
+                <input type="text" id="pxkAddressInput" class="tool-field" placeholder="Nhập địa chỉ khách hàng / nơi giao..." autocomplete="off" />
+              </div>
+
+              <div class="pxk-field-wrap">
+                <label class="mini-label" for="pxkGeneralNoteInput">Ghi chú chung trên phiếu</label>
+                <input type="text" id="pxkGeneralNoteInput" class="tool-field" placeholder="Ghi chú giao hàng, xe tải, chành xe..." autocomplete="off" />
+              </div>
+            </div>
+
+            <!-- Tùy chọn hiển thị giá tiền -->
+            <label class="pxk-pricing-toggle">
+              <input type="checkbox" id="pxkShowPricingCheck" checked />
+              <span class="pxk-pricing-toggle-text">
+                <strong>Hiển thị giá tiền, % chiết khấu, giá sau chiết khấu và thành tiền trên phiếu</strong>
+                <small>Bỏ chọn nếu bạn muốn xuất phiếu chỉ có số lượng (các cột Đơn giá, Chiết khấu, Giá sau CK và Thành tiền sẽ để trống).</small>
+              </span>
+            </label>
+          </div>
+
+          <!-- Bảng điền số lượng 12 mã hàng -->
+          <div class="pxk-products-toolbar">
+            <div class="pxk-products-title">
+              <strong>Danh sách sản phẩm</strong>
+              <span>Chỉ các dòng có <b>Số lượng (gói) &gt; 0</b> mới xuất ra Excel &amp; PDF</span>
+            </div>
+            <div class="pxk-products-controls">
+              <input
+                type="search"
+                id="pxkProductFilterInput"
+                class="tool-field pxk-filter-input"
+                placeholder="🔍 Lọc nhanh tên gạo..."
+                autocomplete="off"
+              />
+              <button type="button" id="pxkAddCustomRowBtn" class="btn btn-outline btn-sm">➕ Thêm mã mới</button>
+              <button type="button" id="pxkResetQtyBtn" class="btn btn-outline btn-sm">↺ Xóa SL về 0</button>
+            </div>
+          </div>
+
+          <div id="pxkItemsEditorWrap" class="pxk-table-scroll">
+            <table class="pxk-editor-table">
+              <thead>
+                <tr>
+                  <th style="width:40px;">STT</th>
+                  <th style="min-width:205px;">Tên sản phẩm</th>
+                  <th style="width:76px;">Đóng gói<br/>(kg/túi)</th>
+                  <th style="width:94px;">Số lượng<br/>(gói)</th>
+                  <th style="width:76px;">SL (kg)</th>
+                  <th class="pxk-pricing-col" style="width:108px;">Đơn giá gốc</th>
+                  <th class="pxk-pricing-col" style="width:78px;">CK (%)</th>
+                  <th class="pxk-pricing-col" style="width:108px;">Giá sau CK</th>
+                  <th class="pxk-pricing-col" style="width:118px;">Thành tiền</th>
+                  <th style="min-width:140px;">Ghi chú riêng</th>
+                </tr>
+              </thead>
+              <tbody id="pxkProductRowsBody"></tbody>
+            </table>
+          </div>
+
+          <!-- Thanh tổng hợp nhanh -->
+          <div class="pxk-summary-strip">
+            <div class="pxk-stat-box">
+              <span>Mã sẽ xuất</span>
+              <strong id="pxkStatItems">0 mã</strong>
+            </div>
+            <div class="pxk-stat-box">
+              <span>Tổng số gói</span>
+              <strong id="pxkStatBags">0 gói</strong>
+            </div>
+            <div class="pxk-stat-box">
+              <span>Tổng khối lượng</span>
+              <strong id="pxkStatKg">0 kg</strong>
+            </div>
+            <div class="pxk-stat-box is-highlight">
+              <span>Tổng thành tiền</span>
+              <strong id="pxkStatAmount">0 đ</strong>
+            </div>
+          </div>
+
+          <!-- Xem trước trực tiếp khổ giấy A4 ngang -->
+          <div class="pxk-preview-section">
+            <div class="pxk-preview-head">
+              <strong>👁️ Xem trước bản in khổ A4 ngang (Live Preview)</strong>
+              <span>Địa chỉ đầu phiếu: Số 68, Ấp Kinh Mới, Xã An Ninh, Thành phố Cần Thơ</span>
+            </div>
+            <div class="pxk-preview-viewport">
+              <div id="pxkLivePreviewPaper" class="pxk-preview-frame"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- PANE 2: LỊCH SỬ PHIẾU ĐÃ LƯU -->
+        <div id="pxkHistoryPane" class="pxk-history-pane hidden">
+          <div class="pxk-history-toolbar">
+            <input
+              type="search"
+              id="pxkHistorySearchInput"
+              class="tool-field"
+              placeholder="🔍 Tìm theo tên khách hàng, kho hàng, ngày giao, tên gạo..."
+              autocomplete="off"
+            />
+            <button type="button" id="pxkRefreshHistoryBtn" class="btn btn-outline btn-sm">🔄 Làm mới</button>
+          </div>
+          <div id="pxkHistoryList" class="pxk-history-list"></div>
         </div>
       </div>
     </div>

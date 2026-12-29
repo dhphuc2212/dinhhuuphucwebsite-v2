@@ -4,6 +4,7 @@ window.DhpToolsManager = (function () {
   const AuthQr = window.DhpToolsAuthQr;
   const MediaZip = window.DhpToolsMediaZip;
   const DriveCopier = window.DhpToolsDriveCopier;
+  const DispatchSlip = window.DhpToolsDispatchSlip;
 
   let currentCat = "pdf";
   let authListenerBound = false;
@@ -19,7 +20,8 @@ window.DhpToolsManager = (function () {
       docs: "toolGroupDocs",
       auth: "toolGroupAuth",
       media: "toolGroupMedia",
-      drive: "toolGroupDrive"
+      drive: "toolGroupDrive",
+      dispatch: "toolGroupDispatch"
     };
     Object.entries(mapIds).forEach(([k, id]) => {
       document.getElementById(id)?.classList.toggle("hidden", k !== currentCat);
@@ -29,6 +31,8 @@ window.DhpToolsManager = (function () {
       AuthQr?.updateTotpDriveBadge?.();
     } else if (currentCat === "drive") {
       DriveCopier?.updateDriveCopyAuthBadge?.();
+    } else if (currentCat === "dispatch") {
+      DispatchSlip?.onActivate?.();
     }
   }
 
@@ -69,12 +73,14 @@ window.DhpToolsManager = (function () {
     AuthQr?.bindEvents?.();
     MediaZip?.bindEvents?.();
     DriveCopier?.bindEvents?.();
+    DispatchSlip?.bindEvents?.();
 
     if (!authListenerBound) {
       authListenerBound = true;
       window.addEventListener("dhp:auth-updated", () => {
         DriveCopier?.updateDriveCopyAuthBadge?.();
         AuthQr?.updateTotpDriveBadge?.();
+        DispatchSlip?.fetchHistory?.({ silent: true });
       });
     }
   }
@@ -89,7 +95,7 @@ window.DhpToolsManager = (function () {
       pendingCat = sessionStorage.getItem("dhp_pending_tool_cat") || "";
       if (pendingCat) sessionStorage.removeItem("dhp_pending_tool_cat");
     } catch {}
-    const validCats = ["pdf", "unit", "docs", "auth", "media", "drive"];
+    const validCats = ["pdf", "unit", "docs", "auth", "media", "drive", "dispatch"];
     const targetCat = [queryCat, pendingCat, currentCat].find((c) => validCats.includes(c)) || "pdf";
 
     switchCategory(targetCat);
@@ -108,6 +114,8 @@ window.DhpToolsManager = (function () {
     DriveCopier?.syncDriveCopyUi?.();
     if (targetCat === "auth") {
       await AuthQr?.renderTotpVault?.();
+    } else if (targetCat === "dispatch") {
+      await DispatchSlip?.onActivate?.();
     }
   }
 

@@ -5,6 +5,7 @@ import { handleChatHistoryRoutes } from "./history/chat-history.js";
 import { handleSecondBrainRoutes } from "./brain/routes.js";
 import { handleTrackerRoutes } from "./tracker/routes.js";
 import { handleQuickDropRoutes } from "./quickdrop/routes.js";
+import { handleDispatchRoutes } from "./dispatch/routes.js";
 import { handleNotepadRoutes } from "./notepad/notepad.js";
 import { handleTranslateRoutes } from "./translate/translate.js";
 import { handleStaticPages } from "./pages/pages.js";
@@ -20,6 +21,7 @@ export default {
       () => handleSecondBrainRoutes(pathname, request, env, ctx),
       () => handleTrackerRoutes(pathname, request, env, ctx),
       () => handleQuickDropRoutes(pathname, request, env, url, ctx),
+      () => handleDispatchRoutes(pathname, request, env, ctx),
       () => handleChatHistoryRoutes(pathname, request, env, url, ctx),
       () => handleChatRoutes(pathname, request, env, ctx),
       () => handleNotepadRoutes(pathname, request, env),
