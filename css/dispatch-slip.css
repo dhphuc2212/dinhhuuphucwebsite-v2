@@ -489,8 +489,72 @@
   border-color: rgba(16, 185, 129, 0.45);
 }
 
+.pxk-price-cell-wrap {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
 .pxk-price-input {
   text-align: right;
+}
+
+.pxk-price-input.is-locked {
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-secondary);
+  cursor: not-allowed;
+  font-weight: 600;
+}
+
+.pxk-price-input.is-locked:focus {
+  border-color: transparent;
+}
+
+.pxk-price-input.is-price-modified {
+  border-color: #f59e0b !important;
+  background: rgba(245, 158, 11, 0.14) !important;
+  color: #d97706 !important;
+  font-weight: 700;
+}
+
+[data-theme="night"] .pxk-price-input.is-price-modified {
+  color: #fbbf24 !important;
+}
+
+.pxk-reset-price-btn {
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  background: rgba(245, 158, 11, 0.14);
+  color: #d97706;
+  border-radius: 6px;
+  width: 24px;
+  height: 26px;
+  padding: 0;
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+[data-theme="night"] .pxk-reset-price-btn {
+  color: #fbbf24;
+}
+
+.pxk-reset-price-btn:hover {
+  background: rgba(245, 158, 11, 0.25);
+}
+
+#pxkTogglePriceLockBtn.is-unlocked {
+  border-color: #f59e0b;
+  background: rgba(245, 158, 11, 0.14);
+  color: #d97706;
+}
+
+[data-theme="night"] #pxkTogglePriceLockBtn.is-unlocked {
+  color: #fbbf24;
 }
 
 .pxk-disc-input,
@@ -618,8 +682,9 @@
 }
 
 .pxk-paper-logo {
-  width: 84px;
-  height: auto;
+  width: 88px;
+  height: 88px;
+  aspect-ratio: 1 / 1;
   display: block;
   object-fit: contain;
 }

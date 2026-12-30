@@ -18,6 +18,7 @@ window.DhpToolsDispatchSlip = (function () {
   let isSaving = false;
   let hasLoadedHistory = false;
   let hasUserModifiedForm = false;
+  let isPriceUnlocked = false;
 
   // Working form state
   let formState = createDefaultFormState();
@@ -94,6 +95,7 @@ window.DhpToolsDispatchSlip = (function () {
   function loadSlipIntoForm(slip, asClone = false) {
     editingSlipId = asClone ? "" : slip.id || "";
     hasUserModifiedForm = true;
+    isPriceUnlocked = false;
     const today = Data.todayIso();
     const baseDiscount = Number(slip.customerDiscount) || 0;
     const visibleCols = Data.normalizeVisibleCols(
@@ -289,6 +291,22 @@ window.DhpToolsDispatchSlip = (function () {
     syncColumnToggleChips();
   }
 
+  function syncPriceLockUI() {
+    const lockBtn = document.getElementById("pxkTogglePriceLockBtn");
+    const colIcon = document.getElementById("pxkPriceColLockIcon");
+    if (lockBtn) {
+      lockBtn.classList.toggle("is-unlocked", isPriceUnlocked);
+      lockBtn.textContent = isPriceUnlocked ? "🔓 Đang mở khóa giá" : "🔒 Giá gốc đang khóa";
+      lockBtn.title = isPriceUnlocked
+        ? "Bấm để khóa lại cột Đơn giá gốc"
+        : "Mở khóa nếu cần điều chỉnh đơn giá gốc cho phiếu này";
+    }
+    if (colIcon) {
+      colIcon.textContent = isPriceUnlocked ? "🔓" : "🔒";
+      colIcon.title = isPriceUnlocked ? "Đang mở khóa chỉnh sửa giá" : "Đang khóa chống sửa nhầm";
+    }
+  }
+
   function updateSingleRowComputedCells(rowIdx) {
     const tr = document.querySelector(`#pxkProductRowsBody tr[data-row-idx="${rowIdx}"]`);
     const row = formState.rows[rowIdx];
@@ -304,12 +322,26 @@ window.DhpToolsDispatchSlip = (function () {
     if (kgEl) kgEl.textContent = Data.formatNumber(m.totalKg);
     if (afterEl) afterEl.textContent = Data.formatCurrency(m.discountedPrice);
     if (totalEl) totalEl.textContent = m.qtyBags > 0 ? Data.formatCurrency(m.lineTotal) : "—";
+
+    if (!row.isCustom) {
+      const defPrice = Data.getDefaultUnitPrice(row.code || row.name);
+      const isModified = defPrice !== null && Math.round(m.unitPrice) !== Math.round(defPrice);
+      const priceInp = tr.querySelector('input[data-field="unitPrice"]');
+      if (priceInp) {
+        priceInp.classList.toggle("is-price-modified", isModified);
+      }
+      const resetBtn = tr.querySelector(".pxk-reset-price-btn");
+      if (resetBtn) {
+        resetBtn.classList.toggle("hidden", !isModified);
+      }
+    }
   }
 
   function renderProductRows() {
     const tbody = document.getElementById("pxkProductRowsBody");
     if (!tbody) return;
 
+    syncPriceLockUI();
     const q = Data.normalizeSearch(productFilter);
 
     const html = formState.rows
@@ -317,6 +349,10 @@ window.DhpToolsDispatchSlip = (function () {
         if (q && !Data.normalizeSearch(row.name).includes(q)) return "";
         const m = Data.calcItemMetrics(row);
         const isFilled = m.qtyBags > 0;
+        const defaultPrice = row.isCustom ? null : Data.getDefaultUnitPrice(row.code || row.name);
+        const isModified = defaultPrice !== null && Math.round(m.unitPrice) !== Math.round(defaultPrice);
+        const isLockedField = !row.isCustom && !isPriceUnlocked;
+
         const nameCell = row.isCustom
           ? `<div class="pxk-custom-name-wrap">
                <input type="text" class="pxk-cell-input pxk-name-input" data-field="name" data-idx="${idx}" value="${esc(row.name)}" placeholder="Nhập tên sản phẩm..." />
@@ -327,6 +363,11 @@ window.DhpToolsDispatchSlip = (function () {
         const packCell = row.isCustom
           ? `<input type="number" class="pxk-cell-input pxk-num-input" data-field="packKg" data-idx="${idx}" value="${m.packKg}" min="0" step="0.5" />`
           : `<span>${Data.formatNumber(m.packKg)}</span>`;
+
+        const resetPriceBtnHtml =
+          defaultPrice !== null
+            ? `<button type="button" class="pxk-reset-price-btn ${isModified ? "" : "hidden"}" data-reset-price="${idx}" title="Khôi phục giá niêm yết (${esc(Data.formatCurrency(defaultPrice))}đ)">↺</button>`
+            : "";
 
         return `
           <tr data-row-idx="${idx}" class="${isFilled ? "is-filled" : ""}">
@@ -348,15 +389,26 @@ window.DhpToolsDispatchSlip = (function () {
             </td>
             <td class="pxk-ed-c pxk-cell-kg" data-ed-col="totalKg">${Data.formatNumber(m.totalKg)}</td>
             <td class="pxk-ed-r" data-ed-col="unitPrice">
-              <input
-                type="number"
-                class="pxk-cell-input pxk-price-input"
-                data-field="unitPrice"
-                data-idx="${idx}"
-                value="${m.unitPrice}"
-                min="0"
-                step="500"
-              />
+              <div class="pxk-price-cell-wrap">
+                <input
+                  type="number"
+                  class="pxk-cell-input pxk-price-input ${isLockedField ? "is-locked" : ""} ${isModified ? "is-price-modified" : ""}"
+                  data-field="unitPrice"
+                  data-idx="${idx}"
+                  value="${m.unitPrice}"
+                  min="0"
+                  step="500"
+                  ${isLockedField ? "readonly" : ""}
+                  title="${
+                    isLockedField
+                      ? "Đơn giá gốc đang khóa — bấm '🔒 Giá gốc đang khóa' ở trên để mở khóa nếu cần sửa"
+                      : isModified
+                      ? `Đang khác giá niêm yết (${Data.formatCurrency(defaultPrice)}đ)`
+                      : "Đơn giá gốc (đang mở khóa)"
+                  }"
+                />
+                ${resetPriceBtnHtml}
+              </div>
             </td>
             <td class="pxk-ed-c" data-ed-col="discountPct">
               <input
@@ -392,7 +444,24 @@ window.DhpToolsDispatchSlip = (function () {
       `<tr><td colspan="10" style="text-align:center;padding:16px;color:var(--text-muted);">Không có sản phẩm nào khớp với từ khóa "${esc(productFilter)}".</td></tr>`;
 
     tbody.querySelectorAll("input[data-field]").forEach((inp) => {
+      if (inp.type === "number") {
+        inp.addEventListener(
+          "wheel",
+          (e) => {
+            if (document.activeElement === inp) e.preventDefault();
+          },
+          { passive: false }
+        );
+      }
+
+      if (inp.dataset.field === "unitPrice" && inp.readOnly) {
+        inp.addEventListener("click", () => {
+          notify("Đơn giá gốc đang khóa tránh sửa nhầm — bấm '🔒 Giá gốc đang khóa' phía trên để mở khóa.");
+        });
+      }
+
       inp.addEventListener("input", () => {
+        if (inp.readOnly) return;
         hasUserModifiedForm = true;
         const idx = Number(inp.dataset.idx);
         const field = inp.dataset.field;
@@ -424,6 +493,20 @@ window.DhpToolsDispatchSlip = (function () {
           }
         });
       }
+    });
+
+    tbody.querySelectorAll("[data-reset-price]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const idx = Number(btn.dataset.resetPrice);
+        const row = formState.rows[idx];
+        if (!row) return;
+        const defPrice = Data.getDefaultUnitPrice(row.code || row.name);
+        if (defPrice === null) return;
+        row.unitPrice = defPrice;
+        renderProductRows();
+        renderLiveSummaryAndPreview();
+        notify(`↺ Đã khôi phục giá niêm yết ${Data.formatCurrency(defPrice)}đ cho "${row.name}".`);
+      });
     });
 
     tbody.querySelectorAll("[data-remove-row]").forEach((btn) => {
@@ -939,13 +1022,34 @@ window.DhpToolsDispatchSlip = (function () {
     // Save Default slip config button
     document.getElementById("pxkSaveDefaultBtn")?.addEventListener("click", handleSaveDefaults);
 
-    // Product quick filter & actions
+    // Product quick filter, price lock toggle & actions
     document.getElementById("pxkProductFilterInput")?.addEventListener("input", (e) => {
       productFilter = e.target.value || "";
       renderProductRows();
     });
 
+    document.getElementById("pxkTogglePriceLockBtn")?.addEventListener("click", () => {
+      if (!isPriceUnlocked) {
+        const ok = window.confirm(
+          "Mở khóa cột Đơn giá gốc để chỉnh sửa giá cho phiếu này?\nCác dòng sửa khác giá niêm yết sẽ được đánh dấu màu cam và tự khóa lại sau khi tạo phiếu mới hoặc xuất file."
+        );
+        if (!ok) return;
+        isPriceUnlocked = true;
+        renderProductRows();
+        notify("🔓 Đã mở khóa cột Đơn giá gốc. Các ô sửa khác giá niêm yết sẽ hiện viền cam.");
+      } else {
+        isPriceUnlocked = false;
+        renderProductRows();
+        notify("🔒 Đã khóa lại cột Đơn giá gốc.");
+      }
+    });
+
     document.getElementById("pxkAddCustomRowBtn")?.addEventListener("click", () => {
+      const auth = window.CalendarApi?.getAuthState?.();
+      if (!isAuthenticated && !auth?.isLoggedIn) {
+        notify("Vui lòng đăng nhập Google để sử dụng tính năng Thêm mã mới.");
+        return;
+      }
       hasUserModifiedForm = true;
       formState.rows.push({
         code: `CUSTOM_${Date.now().toString(36)}`,
@@ -979,6 +1083,7 @@ window.DhpToolsDispatchSlip = (function () {
     document.getElementById("pxkNewSlipBtn")?.addEventListener("click", () => {
       editingSlipId = "";
       hasUserModifiedForm = false;
+      isPriceUnlocked = false;
       formState = createDefaultFormState(savedDefaults);
       syncAllEditorFields();
       renderProductRows();
@@ -994,6 +1099,10 @@ window.DhpToolsDispatchSlip = (function () {
       await runExportAction(btn, async () => {
         await Export.exportToExcel(slip);
         if (isAuthenticated) handleSaveSlip({ silent: true });
+        if (isPriceUnlocked) {
+          isPriceUnlocked = false;
+          renderProductRows();
+        }
       }, "✅ Đã tải xuống Phiếu xuất kho Excel (.xlsx) chuẩn A4 ngang!");
     });
 
@@ -1003,6 +1112,10 @@ window.DhpToolsDispatchSlip = (function () {
       await runExportAction(btn, async () => {
         await Export.exportToPdf(slip);
         if (isAuthenticated) handleSaveSlip({ silent: true });
+        if (isPriceUnlocked) {
+          isPriceUnlocked = false;
+          renderProductRows();
+        }
       }, "✅ Đã tải xuống Phiếu xuất kho PDF chuẩn A4 ngang!");
     });
 

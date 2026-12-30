@@ -303,7 +303,7 @@ window.DhpDispatchExport = (function () {
         });
         ws.addImage(imgId, {
           tl: { col: 0.35, row: 0.15 },
-          ext: { width: 92, height: 102 }
+          ext: { width: 94, height: 94 }
         });
       } catch {}
     }
@@ -734,7 +734,7 @@ window.DhpDispatchExport = (function () {
     body { margin: 0; padding: 0; background: #fff; color: #0f172a; font-family: "Times New Roman", Times, Georgia, serif; }
     .pxk-paper { width: 100%; background: #fff; color: #0f172a; padding: 8px 10px 16px; }
     .pxk-paper-header { display: flex; align-items: center; gap: 18px; margin-bottom: 6px; }
-    .pxk-paper-logo { width: 88px; height: auto; object-fit: contain; display: block; }
+    .pxk-paper-logo { width: 88px; height: 88px; object-fit: contain; display: block; }
     .pxk-paper-company { font-size: 13px; line-height: 1.42; }
     .pxk-co-name { font-size: 15px; font-weight: 700; letter-spacing: 0.01em; }
     .pxk-paper-title-block { text-align: center; margin: 4px 0 10px; }

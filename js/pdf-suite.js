@@ -1,5 +1,4 @@
 window.DhpPdfSuite = (function () {
-  const FAV_STORAGE_KEY = "dhp_pdf_fav_tools_v1";
   const Catalog = window.DhpPdfCatalog;
   const {
     PAPER_SIZES,
@@ -16,10 +15,9 @@ window.DhpPdfSuite = (function () {
 
   let deps = {};
   const pdfFiles = [];
-  let activeCat = "popular";
+  let activeCat = "organize";
   let activeToolId = "studio";
   let searchQuery = "";
-  let favorites = new Set(["studio", "merge", "compress", "sign_annotate", "pdf_to_images"]);
   let globalListenersBound = false;
 
   let organizeMod = null;
@@ -37,22 +35,6 @@ window.DhpPdfSuite = (function () {
   function setStatus(msg) {
     const el = document.getElementById("pdfGlobalStatus");
     if (el) el.textContent = msg || "";
-  }
-
-  function loadFavorites() {
-    try {
-      const raw = localStorage.getItem(FAV_STORAGE_KEY);
-      if (raw) {
-        const arr = JSON.parse(raw);
-        if (Array.isArray(arr) && arr.length) favorites = new Set(arr);
-      }
-    } catch {}
-  }
-
-  function saveFavorites() {
-    try {
-      localStorage.setItem(FAV_STORAGE_KEY, JSON.stringify(Array.from(favorites)));
-    } catch {}
   }
 
   function requirePdfCount(minCount = 1) {
@@ -134,11 +116,6 @@ window.DhpPdfSuite = (function () {
       return PDF_TOOLS.filter((t) => `${t.title} ${t.desc} ${t.keywords} ${t.badge}`.toLowerCase().includes(q));
     }
     if (activeCat === "all") return PDF_TOOLS;
-    if (activeCat === "popular") {
-      const favList = PDF_TOOLS.filter((t) => favorites.has(t.id));
-      const popRest = PDF_TOOLS.filter((t) => t.popular && !favorites.has(t.id));
-      return favList.concat(popRest);
-    }
     return PDF_TOOLS.filter((t) => t.cat === activeCat);
   }
 
@@ -156,18 +133,17 @@ window.DhpPdfSuite = (function () {
     }
 
     listEl.innerHTML = tools
-      .map((t) => {
-        const isFav = favorites.has(t.id);
-        return `
-          <div class="pdf-rail-item ${t.id === activeToolId ? "active" : ""}" data-pdf-tool="${t.id}" role="button" tabindex="0">
-            <span class="pdf-rail-item-main">
-              <span>${t.icon}</span>
+      .map(
+        (t) => `
+          <button type="button" class="pdf-rail-item ${t.id === activeToolId ? "active" : ""}" data-pdf-tool="${t.id}">
+            <span class="pdf-rail-icon" aria-hidden="true">${t.icon}</span>
+            <span class="pdf-rail-copy">
               <span class="pdf-rail-item-label">${esc(t.title)}</span>
+              <span class="pdf-rail-item-desc">${esc(t.desc)}</span>
             </span>
-            <button type="button" class="pdf-rail-star ${isFav ? "is-fav" : ""}" data-pdf-fav="${t.id}" title="${isFav ? "Bỏ ghim" : "Ghim vào Phổ biến"}">${isFav ? "★" : "☆"}</button>
-          </div>
-        `;
-      })
+          </button>
+        `
+      )
       .join("");
   }
 
@@ -285,16 +261,6 @@ window.DhpPdfSuite = (function () {
 
     if (listWrap) {
       listWrap.onclick = (e) => {
-        const favBtn = e.target.closest("[data-pdf-fav]");
-        if (favBtn) {
-          e.stopPropagation();
-          const id = favBtn.dataset.pdfFav;
-          if (favorites.has(id)) favorites.delete(id);
-          else favorites.add(id);
-          saveFavorites();
-          renderRail();
-          return;
-        }
         const item = e.target.closest("[data-pdf-tool]");
         if (item) selectTool(item.dataset.pdfTool);
       };
@@ -345,7 +311,6 @@ window.DhpPdfSuite = (function () {
       ...inspectMod
     });
 
-    loadFavorites();
     bindDropzoneAndRail();
     renderFileChips();
     renderRail();

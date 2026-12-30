@@ -4,7 +4,7 @@ window.DhpDispatchData = (function () {
     address: "Số 68, Ấp Kinh Mới, Xã An Ninh, Thành phố Cần Thơ",
     phone: "0782833839 - 0799608686",
     web: "gaoongdu.vn",
-    logoUrl: "/assets/logo-gaoongdu.png"
+    logoUrl: "/assets/logo-gaoongdu.png?v=2"
   };
 
   const DEFAULT_WAREHOUSE = "Tại kho hàng TP. Hồ Chí Minh";
@@ -31,6 +31,13 @@ window.DhpDispatchData = (function () {
     { code: "NEP-SC-1KG", name: "Gạo Nếp Chim Sâm Cầm", packKg: 1, unitPrice: 112000 },
     { code: "SUMO-1KG", name: "Gạo Sumo", packKg: 1, unitPrice: 112000 }
   ];
+
+  function getDefaultUnitPrice(codeOrName = "") {
+    const key = String(codeOrName || "").trim();
+    if (!key) return null;
+    const found = DEFAULT_PRODUCTS.find((p) => p.code === key || p.name === key);
+    return found ? found.unitPrice : null;
+  }
 
   // Sẵn sàng nạp danh sách khách hàng & % chiết khấu chuẩn từ file của bạn
   const DEFAULT_CUSTOMERS = [];
@@ -170,6 +177,7 @@ window.DhpDispatchData = (function () {
     WAREHOUSE_OPTIONS,
     DEFAULT_PRODUCTS,
     DEFAULT_CUSTOMERS,
+    getDefaultUnitPrice,
     OPTIONAL_COLUMNS,
     DEFAULT_VISIBLE_COLS,
     normalizeVisibleCols,

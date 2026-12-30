@@ -64,8 +64,7 @@
             autocomplete="off"
           />
           <div id="pdfRailCats" class="pdf-rail-cats" role="tablist" aria-label="Nhóm công cụ PDF">
-            <button type="button" class="pdf-rail-cat-btn active" data-pdf-cat="popular">⭐ Phổ biến</button>
-            <button type="button" class="pdf-rail-cat-btn" data-pdf-cat="organize">🧩 Tổ chức</button>
+            <button type="button" class="pdf-rail-cat-btn active" data-pdf-cat="organize">🧩 Tổ chức</button>
             <button type="button" class="pdf-rail-cat-btn" data-pdf-cat="edit">✍️ Ký & Sửa</button>
             <button type="button" class="pdf-rail-cat-btn" data-pdf-cat="print">🗜️ Nén & In</button>
             <button type="button" class="pdf-rail-cat-btn" data-pdf-cat="convert">🔄 Chuyển đổi</button>
@@ -655,7 +654,10 @@
                 placeholder="🔍 Lọc nhanh tên gạo..."
                 autocomplete="off"
               />
-              <button type="button" id="pxkAddCustomRowBtn" class="btn btn-outline btn-sm">➕ Thêm mã mới</button>
+              <button type="button" id="pxkTogglePriceLockBtn" class="btn btn-outline btn-sm" title="Mở khóa nếu cần điều chỉnh đơn giá gốc cho phiếu này">
+                🔒 Giá gốc đang khóa
+              </button>
+              <button type="button" id="pxkAddCustomRowBtn" class="btn btn-outline btn-sm hidden">➕ Thêm mã mới</button>
               <button type="button" id="pxkResetQtyBtn" class="btn btn-outline btn-sm">↺ Xóa SL về 0</button>
             </div>
           </div>
@@ -669,7 +671,7 @@
                   <th data-ed-col="packKg" style="width:76px;">Đóng gói<br/>(kg/túi)</th>
                   <th data-ed-col="qtyBags" style="width:96px;">Số lượng<br/>(gói) <span id="pxkQtyHiddenTag" class="pxk-hidden-tag hidden">(ẩn khi in)</span></th>
                   <th data-ed-col="totalKg" style="width:76px;">SL (kg)</th>
-                  <th data-ed-col="unitPrice" style="width:108px;">Đơn giá gốc</th>
+                  <th data-ed-col="unitPrice" style="width:128px;">Đơn giá gốc <span id="pxkPriceColLockIcon" title="Đang khóa chống sửa nhầm">🔒</span></th>
                   <th data-ed-col="discountPct" style="width:78px;">CK (%)</th>
                   <th data-ed-col="discountedPrice" style="width:108px;">Giá sau CK</th>
                   <th data-ed-col="lineTotal" style="width:118px;">Thành tiền</th>
