@@ -41,7 +41,7 @@ window.DhpToolsDispatchSlip = (function () {
       receiverName: "",
       address: "",
       deliveryDate: today,
-      receiveDate: today,
+      receiveDate: "",
       phone: "",
       generalNote: "",
       showPricing: true,
