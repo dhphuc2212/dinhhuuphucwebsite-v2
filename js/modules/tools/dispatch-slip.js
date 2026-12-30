@@ -9,6 +9,7 @@ window.DhpToolsDispatchSlip = (function () {
   // Strictly in-memory state (zero localStorage)
   let savedSlips = [];
   let savedCustomers = [];
+  let savedDefaults = null;
   let isAuthenticated = false;
   let currentSubTab = "editor"; // "editor" | "history"
   let editingSlipId = "";
@@ -16,6 +17,7 @@ window.DhpToolsDispatchSlip = (function () {
   let historySearch = "";
   let isSaving = false;
   let hasLoadedHistory = false;
+  let hasUserModifiedForm = false;
 
   // Working form state
   let formState = createDefaultFormState();
@@ -33,10 +35,14 @@ window.DhpToolsDispatchSlip = (function () {
     }));
   }
 
-  function createDefaultFormState() {
+  function createDefaultFormState(defaultsOverride = null) {
+    const def = defaultsOverride || savedDefaults;
     const today = Data.todayIso();
+    const baseDiscount = Math.min(100, Math.max(0, Number(def?.customerDiscount) || 0));
+    const visibleCols = Data.normalizeVisibleCols(def?.visibleCols, true);
+
     return {
-      warehouse: Data.DEFAULT_WAREHOUSE,
+      warehouse: def?.warehouse || Data.DEFAULT_WAREHOUSE,
       customerName: "",
       receiverName: "",
       address: "",
@@ -44,9 +50,10 @@ window.DhpToolsDispatchSlip = (function () {
       receiveDate: "",
       phone: "",
       generalNote: "",
-      showPricing: true,
-      customerDiscount: 0,
-      rows: createDefaultRows(0)
+      visibleCols,
+      showPricing: Data.hasAnyPricingCol(visibleCols),
+      customerDiscount: baseDiscount,
+      rows: createDefaultRows(baseDiscount)
     };
   }
 
@@ -65,6 +72,7 @@ window.DhpToolsDispatchSlip = (function () {
     const filledItems = formState.rows
       .map((r) => Data.calcItemMetrics(r))
       .filter((r) => String(r.name || "").trim() && Number(r.qtyBags) > 0);
+    const visibleCols = Data.normalizeVisibleCols(formState.visibleCols, true);
 
     return {
       id: editingSlipId || undefined,
@@ -73,10 +81,11 @@ window.DhpToolsDispatchSlip = (function () {
       receiverName: formState.receiverName || "",
       address: formState.address || "",
       deliveryDate: formState.deliveryDate || "",
-      receiveDate: formState.receiveDate || "",
+      receiveDate: "",
       phone: formState.phone || "",
       generalNote: formState.generalNote || "",
-      showPricing: Boolean(formState.showPricing),
+      visibleCols,
+      showPricing: Data.hasAnyPricingCol(visibleCols),
       customerDiscount: Number(formState.customerDiscount) || 0,
       items: filledItems
     };
@@ -84,10 +93,14 @@ window.DhpToolsDispatchSlip = (function () {
 
   function loadSlipIntoForm(slip, asClone = false) {
     editingSlipId = asClone ? "" : slip.id || "";
+    hasUserModifiedForm = true;
     const today = Data.todayIso();
     const baseDiscount = Number(slip.customerDiscount) || 0;
+    const visibleCols = Data.normalizeVisibleCols(
+      slip.visibleCols,
+      slip.showPricing !== undefined ? slip.showPricing : true
+    );
 
-    // Map existing slip items onto the 12 default products + append any custom items
     const byName = new Map();
     (slip.items || []).forEach((it) => {
       const key = Data.normalizeSearch(it.name || "");
@@ -145,10 +158,11 @@ window.DhpToolsDispatchSlip = (function () {
       receiverName: slip.receiverName || "",
       address: slip.address || "",
       deliveryDate: asClone ? today : slip.deliveryDate || today,
-      receiveDate: asClone ? today : slip.receiveDate || today,
+      receiveDate: "",
       phone: slip.phone || "",
       generalNote: slip.generalNote || "",
-      showPricing: slip.showPricing !== undefined ? Boolean(slip.showPricing) : true,
+      visibleCols,
+      showPricing: Data.hasAnyPricingCol(visibleCols),
       customerDiscount: baseDiscount,
       rows
     };
@@ -158,6 +172,50 @@ window.DhpToolsDispatchSlip = (function () {
     renderProductRows();
     renderLiveSummaryAndPreview();
     renderSubTabs();
+  }
+
+  function syncColumnToggleChips() {
+    const vis = Data.normalizeVisibleCols(formState.visibleCols, true);
+    formState.visibleCols = vis;
+    formState.showPricing = Data.hasAnyPricingCol(vis);
+
+    document.querySelectorAll('input[data-col-toggle]').forEach((cb) => {
+      const key = cb.dataset.colToggle;
+      const checked = Boolean(vis[key]);
+      cb.checked = checked;
+      cb.closest(".pxk-col-chip")?.classList.toggle("is-checked", checked);
+    });
+
+    // Sync editor table column visibility cleanly (always keep qtyBags input accessible for typing!)
+    const wrap = document.getElementById("pxkItemsEditorWrap");
+    if (wrap) {
+      const hideableInEditor = ["packKg", "totalKg", "unitPrice", "discountPct", "discountedPrice", "lineTotal", "note"];
+      hideableInEditor.forEach((k) => {
+        wrap.classList.toggle(`pxk-hide-${k}`, !vis[k]);
+      });
+    }
+
+    const qtyHiddenTag = document.getElementById("pxkQtyHiddenTag");
+    if (qtyHiddenTag) {
+      qtyHiddenTag.classList.toggle("hidden", Boolean(vis.qtyBags));
+    }
+  }
+
+  function renderDefaultSavedHint() {
+    const hint = document.getElementById("pxkDefaultSavedHint");
+    if (!hint) return;
+    if (!savedDefaults) {
+      hint.classList.add("hidden");
+      hint.textContent = "";
+      return;
+    }
+    const vis = Data.normalizeVisibleCols(savedDefaults.visibleCols, true);
+    const activeNames = Data.OPTIONAL_COLUMNS.filter((c) => vis[c.key]).map((c) => c.label);
+    const wh = savedDefaults.warehouse || Data.DEFAULT_WAREHOUSE;
+    hint.classList.remove("hidden");
+    hint.textContent = `⭐ Đang áp dụng mặc định đã lưu: ${wh} • Cột: STT, Tên SP${
+      activeNames.length ? ", " + activeNames.join(", ") : ""
+    }`;
   }
 
   function syncAllEditorFields() {
@@ -170,13 +228,9 @@ window.DhpToolsDispatchSlip = (function () {
     setVal("pxkReceiverInput", formState.receiverName);
     setVal("pxkAddressInput", formState.address);
     setVal("pxkDeliveryDateInput", formState.deliveryDate);
-    setVal("pxkReceiveDateInput", formState.receiveDate);
     setVal("pxkPhoneInput", formState.phone);
     setVal("pxkGeneralNoteInput", formState.generalNote);
     setVal("pxkGlobalDiscountInput", String(formState.customerDiscount || 0));
-
-    const pricingCheck = document.getElementById("pxkShowPricingCheck");
-    if (pricingCheck) pricingCheck.checked = Boolean(formState.showPricing);
 
     const editBanner = document.getElementById("pxkEditingBanner");
     if (editBanner) {
@@ -186,6 +240,9 @@ window.DhpToolsDispatchSlip = (function () {
     document.querySelectorAll(".pxk-wh-chip").forEach((btn) => {
       btn.classList.toggle("active", btn.dataset.warehouse === formState.warehouse);
     });
+
+    syncColumnToggleChips();
+    renderDefaultSavedHint();
   }
 
   function renderSubTabs() {
@@ -219,9 +276,9 @@ window.DhpToolsDispatchSlip = (function () {
     if (bagsEl) bagsEl.textContent = `${Data.formatNumber(totalBags)} gói`;
     if (kgEl) kgEl.textContent = `${Data.formatNumber(totalKg)} kg`;
     if (totalEl) {
-      totalEl.textContent = slip.showPricing
+      totalEl.textContent = slip.visibleCols?.lineTotal
         ? `${Data.formatCurrency(totalAmount)} đ`
-        : "Đang ẩn giá tiền";
+        : "Đang ẩn Thành tiền";
     }
 
     const previewMount = document.getElementById("pxkLivePreviewPaper");
@@ -229,11 +286,7 @@ window.DhpToolsDispatchSlip = (function () {
       previewMount.innerHTML = Export.buildSlipPreviewHtml(slip);
     }
 
-    // Update pricing column visibility highlight on editor table
-    const tableWrap = document.getElementById("pxkItemsEditorWrap");
-    if (tableWrap) {
-      tableWrap.classList.toggle("is-pricing-hidden", !formState.showPricing);
-    }
+    syncColumnToggleChips();
   }
 
   function updateSingleRowComputedCells(rowIdx) {
@@ -249,8 +302,8 @@ window.DhpToolsDispatchSlip = (function () {
     const totalEl = tr.querySelector(".pxk-cell-total");
 
     if (kgEl) kgEl.textContent = Data.formatNumber(m.totalKg);
-    if (afterEl) afterEl.textContent = formState.showPricing ? Data.formatCurrency(m.discountedPrice) : "—";
-    if (totalEl) totalEl.textContent = formState.showPricing && m.qtyBags > 0 ? Data.formatCurrency(m.lineTotal) : "—";
+    if (afterEl) afterEl.textContent = Data.formatCurrency(m.discountedPrice);
+    if (totalEl) totalEl.textContent = m.qtyBags > 0 ? Data.formatCurrency(m.lineTotal) : "—";
   }
 
   function renderProductRows() {
@@ -258,7 +311,6 @@ window.DhpToolsDispatchSlip = (function () {
     if (!tbody) return;
 
     const q = Data.normalizeSearch(productFilter);
-    const showPricing = Boolean(formState.showPricing);
 
     const html = formState.rows
       .map((row, idx) => {
@@ -280,8 +332,8 @@ window.DhpToolsDispatchSlip = (function () {
           <tr data-row-idx="${idx}" class="${isFilled ? "is-filled" : ""}">
             <td class="pxk-ed-c">${idx + 1}</td>
             <td class="pxk-ed-name">${nameCell}</td>
-            <td class="pxk-ed-c">${packCell}</td>
-            <td class="pxk-ed-c">
+            <td class="pxk-ed-c" data-ed-col="packKg">${packCell}</td>
+            <td class="pxk-ed-c" data-ed-col="qtyBags">
               <input
                 type="number"
                 class="pxk-cell-input pxk-qty-input"
@@ -294,8 +346,8 @@ window.DhpToolsDispatchSlip = (function () {
                 inputmode="decimal"
               />
             </td>
-            <td class="pxk-ed-c pxk-cell-kg">${Data.formatNumber(m.totalKg)}</td>
-            <td class="pxk-ed-r pxk-pricing-col">
+            <td class="pxk-ed-c pxk-cell-kg" data-ed-col="totalKg">${Data.formatNumber(m.totalKg)}</td>
+            <td class="pxk-ed-r" data-ed-col="unitPrice">
               <input
                 type="number"
                 class="pxk-cell-input pxk-price-input"
@@ -306,7 +358,7 @@ window.DhpToolsDispatchSlip = (function () {
                 step="500"
               />
             </td>
-            <td class="pxk-ed-c pxk-pricing-col">
+            <td class="pxk-ed-c" data-ed-col="discountPct">
               <input
                 type="number"
                 class="pxk-cell-input pxk-disc-input"
@@ -318,9 +370,9 @@ window.DhpToolsDispatchSlip = (function () {
                 step="0.5"
               />
             </td>
-            <td class="pxk-ed-r pxk-pricing-col pxk-cell-after">${showPricing ? Data.formatCurrency(m.discountedPrice) : "—"}</td>
-            <td class="pxk-ed-r pxk-pricing-col pxk-cell-total">${showPricing && m.qtyBags > 0 ? Data.formatCurrency(m.lineTotal) : "—"}</td>
-            <td class="pxk-ed-note">
+            <td class="pxk-ed-r pxk-cell-after" data-ed-col="discountedPrice">${Data.formatCurrency(m.discountedPrice)}</td>
+            <td class="pxk-ed-r pxk-cell-total" data-ed-col="lineTotal">${m.qtyBags > 0 ? Data.formatCurrency(m.lineTotal) : "—"}</td>
+            <td class="pxk-ed-note" data-ed-col="note">
               <input
                 type="text"
                 class="pxk-cell-input pxk-note-input"
@@ -341,6 +393,7 @@ window.DhpToolsDispatchSlip = (function () {
 
     tbody.querySelectorAll("input[data-field]").forEach((inp) => {
       inp.addEventListener("input", () => {
+        hasUserModifiedForm = true;
         const idx = Number(inp.dataset.idx);
         const field = inp.dataset.field;
         const row = formState.rows[idx];
@@ -358,7 +411,6 @@ window.DhpToolsDispatchSlip = (function () {
         renderLiveSummaryAndPreview();
       });
 
-      // Enter key on Qty input jumps directly to the next row's Qty input for rapid entry
       if (inp.dataset.field === "qtyBags") {
         inp.addEventListener("keydown", (e) => {
           if (e.key === "Enter") {
@@ -384,6 +436,8 @@ window.DhpToolsDispatchSlip = (function () {
         }
       });
     });
+
+    syncColumnToggleChips();
   }
 
   function renderCustomerSuggestions(queryText) {
@@ -431,6 +485,7 @@ window.DhpToolsDispatchSlip = (function () {
   }
 
   function applySelectedCustomer(cust) {
+    hasUserModifiedForm = true;
     formState.customerName = cust.name || "";
     if (cust.receiverName) formState.receiverName = cust.receiverName;
     if (cust.address) formState.address = cust.address;
@@ -481,12 +536,68 @@ window.DhpToolsDispatchSlip = (function () {
     }
   }
 
+  async function handleSaveDefaults() {
+    const auth = window.CalendarApi?.getAuthState?.();
+    if (!isAuthenticated && !auth?.isLoggedIn) {
+      notify("Vui lòng đăng nhập Google ở góc trên để lưu cấu hình mặc định cho phiếu xuất kho.");
+      return;
+    }
+
+    const btn = document.getElementById("pxkSaveDefaultBtn");
+    const oldText = btn?.textContent || "⭐ Lưu mặc định phiếu";
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "⏳ Đang lưu...";
+    }
+
+    try {
+      const payload = {
+        warehouse: formState.warehouse || Data.DEFAULT_WAREHOUSE,
+        visibleCols: Data.normalizeVisibleCols(formState.visibleCols, true),
+        customerDiscount: Number(formState.customerDiscount) || 0
+      };
+      const res = await window.DhpApi.request("/api/dispatch/defaults", {
+        method: "POST",
+        body: JSON.stringify(payload)
+      });
+      if (res?.ok && res.defaults) {
+        savedDefaults = res.defaults;
+        renderDefaultSavedHint();
+        notify("⭐ Đã lưu cấu hình cột & kho mặc định cho Phiếu xuất kho!");
+      } else {
+        notify(res?.error || "Không thể lưu mặc định lúc này.");
+      }
+    } catch {
+      notify("Lỗi kết nối khi lưu mặc định.");
+    } finally {
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = oldText;
+      }
+    }
+  }
+
   async function fetchHistory({ silent = true } = {}) {
     try {
       const res = await window.DhpApi.request("/api/dispatch", { method: "GET" });
       isAuthenticated = Boolean(res?.authenticated);
       savedSlips = Array.isArray(res?.slips) ? res.slips : [];
       savedCustomers = Array.isArray(res?.customers) ? res.customers : [];
+
+      if (res?.defaults && typeof res.defaults === "object") {
+        savedDefaults = res.defaults;
+        // Apply saved defaults automatically if the form is still untouched
+        const hasAnyQty = formState.rows.some((r) => Number(r.qtyBags) > 0);
+        if (!hasUserModifiedForm && !editingSlipId && !hasAnyQty && !formState.customerName) {
+          formState = createDefaultFormState(savedDefaults);
+          syncAllEditorFields();
+          renderProductRows();
+          renderLiveSummaryAndPreview();
+        } else {
+          renderDefaultSavedHint();
+        }
+      }
+
       hasLoadedHistory = true;
       renderSubTabs();
       updateAuthNotice();
@@ -500,10 +611,10 @@ window.DhpToolsDispatchSlip = (function () {
     if (!authPill) return;
     const auth = window.CalendarApi?.getAuthState?.();
     if (isAuthenticated || auth?.isLoggedIn) {
-      authPill.textContent = `☁️ Đồng bộ lịch sử theo tài khoản (${auth?.userEmail || "Google"})`;
+      authPill.textContent = `☁️ Đồng bộ lịch sử & mặc định (${auth?.userEmail || "Google"})`;
       authPill.classList.remove("is-guest");
     } else {
-      authPill.textContent = "Đăng nhập Google để lưu lịch sử phiếu xuất kho";
+      authPill.textContent = "Đăng nhập Google để lưu mặc định & lịch sử phiếu";
       authPill.classList.add("is-guest");
     }
   }
@@ -619,14 +730,15 @@ window.DhpToolsDispatchSlip = (function () {
     listEl.innerHTML = filtered
       .map((s) => {
         const totals = s.totals || Data.computeSlipTotals(s.items || []);
+        const vis = Data.normalizeVisibleCols(s.visibleCols, s.showPricing !== undefined ? s.showPricing : true);
         const summaryItems = (s.items || [])
           .slice(0, 3)
           .map((i) => `${i.name} (×${Data.formatNumber(i.qtyBags)})`)
           .join(", ");
         const moreCount = (s.items || []).length > 3 ? ` +${s.items.length - 3} mã` : "";
-        const moneyBadge = s.showPricing
+        const moneyBadge = vis.lineTotal
           ? `<span class="pxk-hist-money">${Data.formatCurrency(totals.totalAmount)} đ</span>`
-          : `<span class="pxk-hist-noprice">Không hiện giá</span>`;
+          : `<span class="pxk-hist-noprice">Ẩn thành tiền</span>`;
 
         return `
           <div class="pxk-hist-card">
@@ -732,6 +844,7 @@ window.DhpToolsDispatchSlip = (function () {
     // Warehouse quick chips & editable input
     document.querySelectorAll(".pxk-wh-chip").forEach((btn) => {
       btn.addEventListener("click", () => {
+        hasUserModifiedForm = true;
         formState.warehouse = btn.dataset.warehouse || Data.DEFAULT_WAREHOUSE;
         syncAllEditorFields();
         renderLiveSummaryAndPreview();
@@ -739,6 +852,7 @@ window.DhpToolsDispatchSlip = (function () {
     });
 
     document.getElementById("pxkWarehouseInput")?.addEventListener("input", (e) => {
+      hasUserModifiedForm = true;
       formState.warehouse = e.target.value;
       document.querySelectorAll(".pxk-wh-chip").forEach((btn) => {
         btn.classList.toggle("active", btn.dataset.warehouse === formState.warehouse);
@@ -750,6 +864,7 @@ window.DhpToolsDispatchSlip = (function () {
     const custInput = document.getElementById("pxkCustomerInput");
     if (custInput) {
       custInput.addEventListener("input", (e) => {
+        hasUserModifiedForm = true;
         formState.customerName = e.target.value;
         renderCustomerSuggestions(formState.customerName);
         renderLiveSummaryAndPreview();
@@ -769,6 +884,7 @@ window.DhpToolsDispatchSlip = (function () {
     // Other metadata inputs
     const bindSimple = (id, key) => {
       document.getElementById(id)?.addEventListener("input", (e) => {
+        hasUserModifiedForm = true;
         formState[key] = e.target.value;
         renderLiveSummaryAndPreview();
       });
@@ -776,12 +892,12 @@ window.DhpToolsDispatchSlip = (function () {
     bindSimple("pxkReceiverInput", "receiverName");
     bindSimple("pxkAddressInput", "address");
     bindSimple("pxkDeliveryDateInput", "deliveryDate");
-    bindSimple("pxkReceiveDateInput", "receiveDate");
     bindSimple("pxkPhoneInput", "phone");
     bindSimple("pxkGeneralNoteInput", "generalNote");
 
-    // Global customer discount (%) -> applies cleanly across all product rows
+    // Global customer discount (%)
     document.getElementById("pxkGlobalDiscountInput")?.addEventListener("input", (e) => {
+      hasUserModifiedForm = true;
       const val = parseFloat(e.target.value);
       const clean = Number.isFinite(val) ? Math.min(100, Math.max(0, val)) : 0;
       formState.customerDiscount = clean;
@@ -792,12 +908,36 @@ window.DhpToolsDispatchSlip = (function () {
       renderLiveSummaryAndPreview();
     });
 
-    // Pricing visibility toggle
-    document.getElementById("pxkShowPricingCheck")?.addEventListener("change", (e) => {
-      formState.showPricing = Boolean(e.target.checked);
-      renderProductRows();
+    // Per-column toggle chips
+    document.querySelectorAll("input[data-col-toggle]").forEach((cb) => {
+      cb.addEventListener("change", () => {
+        hasUserModifiedForm = true;
+        const key = cb.dataset.colToggle;
+        if (!key) return;
+        formState.visibleCols = Data.normalizeVisibleCols(formState.visibleCols, true);
+        formState.visibleCols[key] = Boolean(cb.checked);
+        formState.showPricing = Data.hasAnyPricingCol(formState.visibleCols);
+        renderLiveSummaryAndPreview();
+      });
+    });
+
+    // Quick column presets
+    document.getElementById("pxkPresetAllBtn")?.addEventListener("click", () => {
+      hasUserModifiedForm = true;
+      formState.visibleCols = Data.normalizeVisibleCols(null, true);
+      formState.showPricing = true;
       renderLiveSummaryAndPreview();
     });
+
+    document.getElementById("pxkPresetQtyOnlyBtn")?.addEventListener("click", () => {
+      hasUserModifiedForm = true;
+      formState.visibleCols = Data.normalizeVisibleCols(null, false);
+      formState.showPricing = false;
+      renderLiveSummaryAndPreview();
+    });
+
+    // Save Default slip config button
+    document.getElementById("pxkSaveDefaultBtn")?.addEventListener("click", handleSaveDefaults);
 
     // Product quick filter & actions
     document.getElementById("pxkProductFilterInput")?.addEventListener("input", (e) => {
@@ -806,6 +946,7 @@ window.DhpToolsDispatchSlip = (function () {
     });
 
     document.getElementById("pxkAddCustomRowBtn")?.addEventListener("click", () => {
+      hasUserModifiedForm = true;
       formState.rows.push({
         code: `CUSTOM_${Date.now().toString(36)}`,
         name: "",
@@ -837,11 +978,12 @@ window.DhpToolsDispatchSlip = (function () {
 
     document.getElementById("pxkNewSlipBtn")?.addEventListener("click", () => {
       editingSlipId = "";
-      formState = createDefaultFormState();
+      hasUserModifiedForm = false;
+      formState = createDefaultFormState(savedDefaults);
       syncAllEditorFields();
       renderProductRows();
       renderLiveSummaryAndPreview();
-      notify("Đã tạo phiếu xuất kho trắng mới.");
+      notify(savedDefaults ? "Đã tạo phiếu mới theo cấu hình mặc định đã lưu." : "Đã tạo phiếu xuất kho trắng mới.");
     });
 
     document.getElementById("pxkSaveSlipBtn")?.addEventListener("click", () => handleSaveSlip({ silent: false }));

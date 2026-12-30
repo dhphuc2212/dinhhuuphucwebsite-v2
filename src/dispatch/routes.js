@@ -7,10 +7,12 @@ import {
 } from "../shared/host-drive.js";
 import {
   getDispatchCustomers,
+  getDispatchDefaults,
   getDispatchSlips,
   normalizeCustomerEntry,
   normalizeDispatchSlip,
   saveDispatchCustomers,
+  saveDispatchDefaults,
   saveDispatchSlips
 } from "./storage.js";
 
@@ -50,6 +52,24 @@ function scheduleCustomersDriveSync(ctx, email, customers, env) {
   );
 }
 
+function scheduleDefaultsDriveSync(ctx, email, defaults, env) {
+  scheduleBackground(
+    ctx,
+    writeUserJsonToHostDrive(
+      email,
+      "dispatch-slips",
+      "defaults.json",
+      {
+        version: 1,
+        email,
+        updatedAt: new Date().toISOString(),
+        defaults
+      },
+      env
+    )
+  );
+}
+
 export async function handleDispatchRoutes(pathname, request, env, ctx) {
   if (!pathname.startsWith("/api/dispatch")) return null;
   if (request.method === "OPTIONS") return corsPreflight();
@@ -61,13 +81,14 @@ export async function handleDispatchRoutes(pathname, request, env, ctx) {
         authenticated: false,
         slips: [],
         customers: [],
+        defaults: null,
         error: "Vui lòng đăng nhập Google để lưu và xem lại lịch sử Phiếu xuất kho."
       },
       200
     );
   }
 
-  // GET /api/dispatch — list saved slips + saved customers (with automatic Host Drive recovery)
+  // GET /api/dispatch — list saved slips, saved customers, and user default slip settings
   if (pathname === "/api/dispatch" && request.method === "GET") {
     let slips = await getDispatchSlips(email, env);
     if (slips.length === 0) {
@@ -86,13 +107,34 @@ export async function handleDispatchRoutes(pathname, request, env, ctx) {
       }
     }
 
+    let defaults = await getDispatchDefaults(email, env);
+    if (!defaults) {
+      const defBackup = await readUserJsonFromHostDrive(email, "dispatch-slips", "defaults.json", env);
+      if (defBackup?.defaults && typeof defBackup.defaults === "object") {
+        defaults = await saveDispatchDefaults(email, defBackup.defaults, env);
+      }
+    }
+
     return jsonRes({
       authenticated: true,
       email,
       count: slips.length,
       slips,
-      customers
+      customers,
+      defaults
     });
+  }
+
+  // POST /api/dispatch/defaults — save default columns, warehouse & discount for this Google account
+  if (pathname === "/api/dispatch/defaults" && request.method === "POST") {
+    try {
+      const body = await request.json();
+      const defaults = await saveDispatchDefaults(email, body || {}, env);
+      scheduleDefaultsDriveSync(ctx, email, defaults, env);
+      return jsonRes({ ok: true, defaults });
+    } catch {
+      return jsonRes({ ok: false, error: "Không thể lưu cấu hình mặc định lúc này." }, 500);
+    }
   }
 
   // POST /api/dispatch — save new slip or update existing slip by id

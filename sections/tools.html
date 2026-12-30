@@ -611,14 +611,34 @@
               </div>
             </div>
 
-            <!-- Tùy chọn hiển thị giá tiền -->
-            <label class="pxk-pricing-toggle">
-              <input type="checkbox" id="pxkShowPricingCheck" checked />
-              <span class="pxk-pricing-toggle-text">
-                <strong>Hiển thị giá tiền, % chiết khấu, giá sau chiết khấu và thành tiền trên phiếu</strong>
-                <small>Bỏ chọn để ẩn hẳn 4 cột giá tiền &amp; chiết khấu — hệ thống sẽ tự dàn đều 6 cột còn lại vừa vặn tờ A4 ngang.</small>
-              </span>
-            </label>
+            <!-- Chọn cột hiển thị trên phiếu + Preset nhanh + Lưu mặc định -->
+            <div class="pxk-columns-box">
+              <div class="pxk-columns-head">
+                <div class="pxk-columns-title">
+                  <strong>☑️ Chọn cột hiển thị trên phiếu</strong>
+                  <span>Bỏ tick cột nào sẽ ẩn hẳn cột đó và tự dàn đều khổ A4 ngang (STT &amp; Tên sản phẩm luôn giữ)</span>
+                </div>
+                <div class="pxk-columns-presets">
+                  <button type="button" id="pxkPresetAllBtn" class="btn btn-outline btn-sm">💰 Đầy đủ có giá</button>
+                  <button type="button" id="pxkPresetQtyOnlyBtn" class="btn btn-outline btn-sm">📦 Chỉ số lượng</button>
+                  <button type="button" id="pxkSaveDefaultBtn" class="btn btn-primary btn-sm" title="Lưu các cột đang chọn và kho xuất hàng làm mặc định cho các phiếu sau">
+                    ⭐ Lưu mặc định phiếu
+                  </button>
+                </div>
+              </div>
+
+              <div id="pxkColToggleChips" class="pxk-col-chips" role="group" aria-label="Bật tắt từng cột trên phiếu">
+                <label class="pxk-col-chip is-checked"><input type="checkbox" data-col-toggle="packKg" checked /><span>Đóng gói (kg/túi)</span></label>
+                <label class="pxk-col-chip is-checked"><input type="checkbox" data-col-toggle="qtyBags" checked /><span>Số lượng (gói)</span></label>
+                <label class="pxk-col-chip is-checked"><input type="checkbox" data-col-toggle="totalKg" checked /><span>Số lượng (kg)</span></label>
+                <label class="pxk-col-chip is-checked"><input type="checkbox" data-col-toggle="unitPrice" checked /><span>Đơn giá gốc</span></label>
+                <label class="pxk-col-chip is-checked"><input type="checkbox" data-col-toggle="discountPct" checked /><span>Chiết khấu (%)</span></label>
+                <label class="pxk-col-chip is-checked"><input type="checkbox" data-col-toggle="discountedPrice" checked /><span>Giá sau CK</span></label>
+                <label class="pxk-col-chip is-checked"><input type="checkbox" data-col-toggle="lineTotal" checked /><span>Thành tiền</span></label>
+                <label class="pxk-col-chip is-checked"><input type="checkbox" data-col-toggle="note" checked /><span>Ghi chú</span></label>
+              </div>
+              <div id="pxkDefaultSavedHint" class="pxk-default-hint hidden"></div>
+            </div>
           </div>
 
           <!-- Bảng điền số lượng 12 mã hàng -->
@@ -646,14 +666,14 @@
                 <tr>
                   <th style="width:40px;">STT</th>
                   <th style="min-width:205px;">Tên sản phẩm</th>
-                  <th style="width:76px;">Đóng gói<br/>(kg/túi)</th>
-                  <th style="width:94px;">Số lượng<br/>(gói)</th>
-                  <th style="width:76px;">SL (kg)</th>
-                  <th class="pxk-pricing-col" style="width:108px;">Đơn giá gốc</th>
-                  <th class="pxk-pricing-col" style="width:78px;">CK (%)</th>
-                  <th class="pxk-pricing-col" style="width:108px;">Giá sau CK</th>
-                  <th class="pxk-pricing-col" style="width:118px;">Thành tiền</th>
-                  <th style="min-width:140px;">Ghi chú riêng</th>
+                  <th data-ed-col="packKg" style="width:76px;">Đóng gói<br/>(kg/túi)</th>
+                  <th data-ed-col="qtyBags" style="width:96px;">Số lượng<br/>(gói) <span id="pxkQtyHiddenTag" class="pxk-hidden-tag hidden">(ẩn khi in)</span></th>
+                  <th data-ed-col="totalKg" style="width:76px;">SL (kg)</th>
+                  <th data-ed-col="unitPrice" style="width:108px;">Đơn giá gốc</th>
+                  <th data-ed-col="discountPct" style="width:78px;">CK (%)</th>
+                  <th data-ed-col="discountedPrice" style="width:108px;">Giá sau CK</th>
+                  <th data-ed-col="lineTotal" style="width:118px;">Thành tiền</th>
+                  <th data-ed-col="note" style="min-width:140px;">Ghi chú riêng</th>
                 </tr>
               </thead>
               <tbody id="pxkProductRowsBody"></tbody>

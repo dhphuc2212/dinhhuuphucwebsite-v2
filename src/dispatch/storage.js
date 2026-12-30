@@ -1,6 +1,43 @@
 const MAX_SLIPS_PER_USER = 500;
 const MAX_CUSTOMERS_PER_USER = 2000;
 
+export const OPTIONAL_COLUMN_KEYS = [
+  "packKg",
+  "qtyBags",
+  "totalKg",
+  "unitPrice",
+  "discountPct",
+  "discountedPrice",
+  "lineTotal",
+  "note"
+];
+
+export const PRICING_COLUMN_KEYS = ["unitPrice", "discountPct", "discountedPrice", "lineTotal"];
+
+export function normalizeVisibleCols(raw, fallbackShowPricing = true) {
+  const showPrice = Boolean(fallbackShowPricing);
+  const base = {
+    packKg: true,
+    qtyBags: true,
+    totalKg: true,
+    unitPrice: showPrice,
+    discountPct: showPrice,
+    discountedPrice: showPrice,
+    lineTotal: showPrice,
+    note: true
+  };
+  if (!raw || typeof raw !== "object") return base;
+  const out = {};
+  for (const k of OPTIONAL_COLUMN_KEYS) {
+    out[k] = raw[k] !== undefined ? Boolean(raw[k]) : base[k];
+  }
+  return out;
+}
+
+export function hasAnyPricingCol(visibleCols = {}) {
+  return PRICING_COLUMN_KEYS.some((k) => Boolean(visibleCols[k]));
+}
+
 export function normalizeDispatchItem(raw = {}) {
   const packKg = Math.max(0, Number(raw.packKg) || 0);
   const qtyBags = Math.max(0, Number(raw.qtyBags) || 0);
@@ -43,6 +80,11 @@ export function normalizeDispatchSlip(raw = {}, existing = null) {
   const totalKg = Math.round(items.reduce((s, it) => s + (Number(it.totalKg) || 0), 0) * 1000) / 1000;
   const totalAmount = items.reduce((s, it) => s + (Number(it.lineTotal) || 0), 0);
 
+  const fallbackPricing =
+    raw.showPricing !== undefined ? Boolean(raw.showPricing) : Boolean(existing?.showPricing ?? true);
+  const visibleCols = normalizeVisibleCols(raw.visibleCols || existing?.visibleCols, fallbackPricing);
+  const showPricing = hasAnyPricingCol(visibleCols);
+
   return {
     id,
     warehouse:
@@ -56,7 +98,8 @@ export function normalizeDispatchSlip(raw = {}, existing = null) {
     receiveDate: String(raw.receiveDate ?? existing?.receiveDate ?? "").trim().slice(0, 20),
     phone: String(raw.phone ?? existing?.phone ?? "").trim().slice(0, 40),
     generalNote: String(raw.generalNote ?? existing?.generalNote ?? "").trim().slice(0, 500),
-    showPricing: raw.showPricing !== undefined ? Boolean(raw.showPricing) : Boolean(existing?.showPricing ?? true),
+    showPricing,
+    visibleCols,
     customerDiscount: Math.min(100, Math.max(0, Number(raw.customerDiscount ?? existing?.customerDiscount ?? 0) || 0)),
     items,
     totals: {
@@ -67,6 +110,19 @@ export function normalizeDispatchSlip(raw = {}, existing = null) {
     },
     createdAt: existing?.createdAt || raw.createdAt || nowIso,
     updatedAt: nowIso
+  };
+}
+
+export function normalizeDispatchDefaults(raw = {}) {
+  const visibleCols = normalizeVisibleCols(raw.visibleCols, raw.showPricing !== undefined ? raw.showPricing : true);
+  return {
+    warehouse:
+      String(raw.warehouse || "Tại kho hàng TP. Hồ Chí Minh")
+        .trim()
+        .slice(0, 120) || "Tại kho hàng TP. Hồ Chí Minh",
+    visibleCols,
+    customerDiscount: Math.min(100, Math.max(0, Number(raw.customerDiscount) || 0)),
+    updatedAt: raw.updatedAt || new Date().toISOString()
   };
 }
 
@@ -112,11 +168,31 @@ export async function getDispatchCustomers(email, env) {
 }
 
 export async function saveDispatchCustomers(email, list, env) {
-  if (!email || !env?.AUTH_SESSIONS) return;
+  if (!email || !env?.AUTH_SESSIONS) return [];
   const trimmed = (Array.isArray(list) ? list : [])
     .map((c) => normalizeCustomerEntry(c))
     .filter((c) => c.name)
     .slice(0, MAX_CUSTOMERS_PER_USER);
   await env.AUTH_SESSIONS.put(`dispatch_customers:${email}`, JSON.stringify(trimmed));
   return trimmed;
+}
+
+export async function getDispatchDefaults(email, env) {
+  if (!email || !env?.AUTH_SESSIONS) return null;
+  try {
+    const raw = await env.AUTH_SESSIONS.get(`dispatch_defaults:${email}`);
+    return raw ? normalizeDispatchDefaults(JSON.parse(raw)) : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function saveDispatchDefaults(email, rawDefaults, env) {
+  if (!email || !env?.AUTH_SESSIONS) return null;
+  const normalized = normalizeDispatchDefaults({
+    ...rawDefaults,
+    updatedAt: new Date().toISOString()
+  });
+  await env.AUTH_SESSIONS.put(`dispatch_defaults:${email}`, JSON.stringify(normalized));
+  return normalized;
 }

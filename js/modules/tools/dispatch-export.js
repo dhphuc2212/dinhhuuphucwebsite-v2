@@ -18,6 +18,17 @@ window.DhpDispatchExport = (function () {
     }
   }
 
+  function colLetter(n) {
+    let s = "";
+    let num = Number(n);
+    while (num > 0) {
+      const rem = (num - 1) % 26;
+      s = String.fromCharCode(65 + rem) + s;
+      num = Math.floor((num - 1) / 26);
+    }
+    return s;
+  }
+
   function intOrDecNumFmt(val) {
     const n = Number(val);
     return Number.isFinite(n) && Math.abs(n - Math.round(n)) < 1e-9 ? "#,##0" : "#,##0.##";
@@ -28,92 +39,88 @@ window.DhpDispatchExport = (function () {
     return Number.isFinite(n) && Math.abs(n - Math.round(n)) < 1e-9 ? "0%" : "0.##%";
   }
 
+  function resolveActiveOptionalCols(slip) {
+    const vis = Data.normalizeVisibleCols(
+      slip?.visibleCols,
+      slip?.showPricing !== undefined ? slip.showPricing : true
+    );
+    return Data.OPTIONAL_COLUMNS.filter((c) => Boolean(vis[c.key]));
+  }
+
   function buildSlipPreviewHtml(slip) {
     const C = Data.COMPANY_INFO;
     const { filledItems, totalBags, totalKg, totalAmount } = Data.computeSlipTotals(slip.items || []);
-    const showPricing = Boolean(slip.showPricing);
+    const activeOptCols = resolveActiveOptionalCols(slip);
     const warehouseText = String(slip.warehouse || Data.DEFAULT_WAREHOUSE).trim() || Data.DEFAULT_WAREHOUSE;
     const warehouseDisplay = warehouseText.startsWith("(") ? warehouseText : `(${warehouseText})`;
 
-    const colSpanAll = showPricing ? 10 : 6;
+    // Build full visual column list with proportional % widths summing to 100% across A4 Landscape
+    const visualCols = [
+      { key: "stt", headerHtml: "STT", weight: 6 },
+      { key: "name", headerHtml: "TÊN SẢN PHẨM", weight: 34 },
+      ...activeOptCols
+    ];
+    const totalWeight = visualCols.reduce((s, c) => s + c.weight, 0) || 1;
+    const widthPct = (w) => `${((w / totalWeight) * 100).toFixed(2)}%`;
 
-    const theadHtml = showPricing
-      ? `
-          <tr>
-            <th style="width:4%;">STT</th>
-            <th style="width:22%;">TÊN SẢN PHẨM</th>
-            <th style="width:7%;">ĐÓNG GÓI<br/>(KG/1 TÚI)</th>
-            <th style="width:8%;">SỐ LƯỢNG<br/>(GÓI)</th>
-            <th style="width:8%;">SỐ LƯỢNG<br/>(KG)</th>
-            <th style="width:9%;">ĐƠN GIÁ</th>
-            <th style="width:7%;">CHIẾT<br/>KHẤU</th>
-            <th style="width:10%;">GIÁ SAU<br/>CHIẾT KHẤU</th>
-            <th style="width:11%;">THÀNH TIỀN</th>
-            <th style="width:14%;">GHI CHÚ</th>
-          </tr>`
-      : `
-          <tr>
-            <th style="width:6%;">STT</th>
-            <th style="width:36%;">TÊN SẢN PHẨM</th>
-            <th style="width:12%;">ĐÓNG GÓI<br/>(KG/1 TÚI)</th>
-            <th style="width:12%;">SỐ LƯỢNG<br/>(GÓI)</th>
-            <th style="width:12%;">SỐ LƯỢNG<br/>(KG)</th>
-            <th style="width:22%;">GHI CHÚ</th>
-          </tr>`;
+    const theadHtml = `
+      <tr>
+        ${visualCols
+          .map((c) => `<th style="width:${widthPct(c.weight)};">${c.headerHtml}</th>`)
+          .join("")}
+      </tr>`;
+
+    const renderCellHtml = (colKey, it, idx) => {
+      switch (colKey) {
+        case "stt":
+          return `<td class="pxk-c">${idx + 1}</td>`;
+        case "name":
+          return `<td class="pxk-l pxk-prod-name">${esc(it.name)}</td>`;
+        case "packKg":
+          return `<td class="pxk-c">${esc(Data.formatNumber(it.packKg))}</td>`;
+        case "qtyBags":
+          return `<td class="pxk-c pxk-bold">${esc(Data.formatNumber(it.qtyBags))}</td>`;
+        case "totalKg":
+          return `<td class="pxk-c">${esc(Data.formatNumber(it.totalKg))}</td>`;
+        case "unitPrice":
+          return `<td class="pxk-r">${esc(Data.formatCurrency(it.unitPrice))}</td>`;
+        case "discountPct":
+          return `<td class="pxk-c">${esc(Data.formatPercent(it.discountPct))}</td>`;
+        case "discountedPrice":
+          return `<td class="pxk-r">${esc(Data.formatCurrency(it.discountedPrice))}</td>`;
+        case "lineTotal":
+          return `<td class="pxk-r pxk-bold">${esc(Data.formatCurrency(it.lineTotal))}</td>`;
+        case "note":
+          return `<td class="pxk-l pxk-note-cell">${esc(it.note || "")}</td>`;
+        default:
+          return `<td></td>`;
+      }
+    };
 
     const rowsHtml = filledItems.length
       ? filledItems
-          .map((it, idx) => {
-            if (showPricing) {
-              return `
-                <tr>
-                  <td class="pxk-c">${idx + 1}</td>
-                  <td class="pxk-l pxk-prod-name">${esc(it.name)}</td>
-                  <td class="pxk-c">${esc(Data.formatNumber(it.packKg))}</td>
-                  <td class="pxk-c pxk-bold">${esc(Data.formatNumber(it.qtyBags))}</td>
-                  <td class="pxk-c">${esc(Data.formatNumber(it.totalKg))}</td>
-                  <td class="pxk-r">${esc(Data.formatCurrency(it.unitPrice))}</td>
-                  <td class="pxk-c">${esc(Data.formatPercent(it.discountPct))}</td>
-                  <td class="pxk-r">${esc(Data.formatCurrency(it.discountedPrice))}</td>
-                  <td class="pxk-r pxk-bold">${esc(Data.formatCurrency(it.lineTotal))}</td>
-                  <td class="pxk-l pxk-note-cell">${esc(it.note || "")}</td>
-                </tr>`;
-            }
-            return `
-              <tr>
-                <td class="pxk-c">${idx + 1}</td>
-                <td class="pxk-l pxk-prod-name">${esc(it.name)}</td>
-                <td class="pxk-c">${esc(Data.formatNumber(it.packKg))}</td>
-                <td class="pxk-c pxk-bold">${esc(Data.formatNumber(it.qtyBags))}</td>
-                <td class="pxk-c">${esc(Data.formatNumber(it.totalKg))}</td>
-                <td class="pxk-l pxk-note-cell">${esc(it.note || "")}</td>
-              </tr>`;
-          })
+          .map((it, idx) => `<tr>${visualCols.map((c) => renderCellHtml(c.key, it, idx)).join("")}</tr>`)
           .join("")
-      : `
-          <tr>
-            <td colspan="${colSpanAll}" class="pxk-c pxk-empty-row">Chưa có sản phẩm nào có số lượng &gt; 0. Hãy nhập số lượng (gói) ở bảng trên.</td>
-          </tr>`;
+      : `<tr><td colspan="${visualCols.length}" class="pxk-c pxk-empty-row">Chưa có sản phẩm nào có số lượng &gt; 0. Hãy nhập số lượng (gói) ở bảng trên.</td></tr>`;
 
-    const tfootHtml = showPricing
-      ? `
-          <tr class="pxk-total-row">
-            <td colspan="3" class="pxk-c pxk-bold">TỔNG:</td>
-            <td class="pxk-c pxk-bold">${filledItems.length ? esc(Data.formatNumber(totalBags)) : ""}</td>
-            <td class="pxk-c pxk-bold">${filledItems.length ? esc(Data.formatNumber(totalKg)) : ""}</td>
-            <td></td>
-            <td></td>
-            <td></td>
-            <td class="pxk-r pxk-bold">${filledItems.length ? esc(Data.formatCurrency(totalAmount)) : ""}</td>
-            <td></td>
-          </tr>`
-      : `
-          <tr class="pxk-total-row">
-            <td colspan="3" class="pxk-c pxk-bold">TỔNG:</td>
-            <td class="pxk-c pxk-bold">${filledItems.length ? esc(Data.formatNumber(totalBags)) : ""}</td>
-            <td class="pxk-c pxk-bold">${filledItems.length ? esc(Data.formatNumber(totalKg)) : ""}</td>
-            <td></td>
-          </tr>`;
+    // Build dynamic Total Row aligned under whatever summable columns are active
+    const summableKeys = new Set(["qtyBags", "totalKg", "lineTotal"]);
+    const firstSummableIdx = visualCols.findIndex((c) => summableKeys.has(c.key));
+    const labelSpan = firstSummableIdx > 0 ? firstSummableIdx : 2;
+    const tfootCells = [`<td colspan="${labelSpan}" class="pxk-c pxk-bold">TỔNG:</td>`];
+    for (let i = labelSpan; i < visualCols.length; i++) {
+      const k = visualCols[i].key;
+      if (k === "qtyBags") {
+        tfootCells.push(`<td class="pxk-c pxk-bold">${filledItems.length ? esc(Data.formatNumber(totalBags)) : ""}</td>`);
+      } else if (k === "totalKg") {
+        tfootCells.push(`<td class="pxk-c pxk-bold">${filledItems.length ? esc(Data.formatNumber(totalKg)) : ""}</td>`);
+      } else if (k === "lineTotal") {
+        tfootCells.push(`<td class="pxk-r pxk-bold">${filledItems.length ? esc(Data.formatCurrency(totalAmount)) : ""}</td>`);
+      } else {
+        tfootCells.push(`<td></td>`);
+      }
+    }
+    const tfootHtml = `<tr class="pxk-total-row">${tfootCells.join("")}</tr>`;
 
     return `
       <div class="pxk-paper">
@@ -199,13 +206,32 @@ window.DhpDispatchExport = (function () {
     `;
   }
 
+  function safeMerge(ws, startCol, row1, endCol, row2) {
+    if (startCol === endCol && row1 === row2) return;
+    ws.mergeCells(`${colLetter(startCol)}${row1}:${colLetter(endCol)}${row2}`);
+  }
+
+  function buildSignaturePartitions(totalGridCols) {
+    const map = {
+      11: [[1, 2], [3, 5], [6, 8], [9, 11]],
+      10: [[1, 2], [3, 4], [5, 7], [8, 10]],
+      9: [[1, 2], [3, 4], [5, 6], [7, 9]],
+      8: [[1, 2], [3, 4], [5, 6], [7, 8]],
+      7: [[1, 2], [3, 4], [5, 6], [7, 7]],
+      6: [[1, 2], [3, 3], [4, 4], [5, 6]],
+      5: [[1, 1], [2, 2], [3, 3], [4, 5]],
+      4: [[1, 1], [2, 2], [3, 3], [4, 4]]
+    };
+    return map[totalGridCols] || null;
+  }
+
   async function exportToExcel(slip) {
     const { filledItems, totalBags, totalKg, totalAmount } = Data.computeSlipTotals(slip.items || []);
     if (!filledItems.length) {
       throw new Error("Chưa có sản phẩm nào có số lượng > 0 để xuất Excel.");
     }
 
-    const showPricing = Boolean(slip.showPricing);
+    const activeOptCols = resolveActiveOptionalCols(slip);
     const ExcelJS = await Shared.ensureExcelJsLib();
     const wb = new ExcelJS.Workbook();
     wb.creator = "dinhhuuphuc.com";
@@ -239,37 +265,33 @@ window.DhpDispatchExport = (function () {
       right: { style: "thin", color: { argb: "FF1E293B" } }
     };
 
-    // Dynamic A4 Landscape grid:
-    // - With pricing: 11 grid cols (A..K, total width ~152) -> 10 visual columns
-    // - Without pricing: 7 grid cols (A..G, total width ~148) -> 6 visual columns evenly stretched across A4 Landscape
-    const lastColLetter = showPricing ? "K" : "G";
-    const totalGridCols = showPricing ? 11 : 7;
+    // Grid layout: A = STT, B:C = TÊN SẢN PHẨM, D..(3 + activeOptCols.length) = selected optional columns
+    // Total width always scales cleanly to ~150 chars to fill 100% of A4 Landscape
+    const totalGridCols = 3 + activeOptCols.length;
+    const lastColLetter = colLetter(totalGridCols);
+    const TARGET_TOTAL_WIDTH = 150;
 
-    if (showPricing) {
-      ws.columns = [
-        { key: "stt", width: 6 },       // A: STT
-        { key: "prod1", width: 17 },    // B: TÊN SẢN PHẨM (merged B:C)
-        { key: "prod2", width: 17 },    // C: TÊN SẢN PHẨM
-        { key: "pack", width: 11 },     // D: ĐÓNG GÓI (KG/1 TÚI)
-        { key: "qty", width: 11 },      // E: SỐ LƯỢNG (GÓI)
-        { key: "kg", width: 12 },       // F: SỐ LƯỢNG (KG)
-        { key: "price", width: 13 },    // G: ĐƠN GIÁ
-        { key: "disc", width: 11 },     // H: CHIẾT KHẤU
-        { key: "after", width: 14 },    // I: GIÁ SAU CHIẾT KHẤU
-        { key: "total", width: 16 },    // J: THÀNH TIỀN
-        { key: "note", width: 18 }      // K: GHI CHÚ
-      ];
-    } else {
-      ws.columns = [
-        { key: "stt", width: 8 },       // A: STT
-        { key: "prod1", width: 26 },    // B: TÊN SẢN PHẨM (merged B:C = 52)
-        { key: "prod2", width: 26 },    // C: TÊN SẢN PHẨM
-        { key: "pack", width: 18 },     // D: ĐÓNG GÓI (KG/1 TÚI)
-        { key: "qty", width: 18 },      // E: SỐ LƯỢNG (GÓI)
-        { key: "kg", width: 18 },       // F: SỐ LƯỢNG (KG)
-        { key: "note", width: 34 }      // G: GHI CHÚ
-      ];
-    }
+    const baseWeights = [
+      { key: "stt", weight: 6, minW: 6 },
+      { key: "prod1", weight: 18, minW: 16 },
+      { key: "prod2", weight: 18, minW: 16 },
+      ...activeOptCols.map((c) => ({ key: c.key, weight: c.weight, minW: c.minW || 11 }))
+    ];
+    const sumWeights = baseWeights.reduce((s, c) => s + c.weight, 0) || 1;
+
+    ws.columns = baseWeights.map((c) => ({
+      key: c.key,
+      width: Math.max(c.minW, Math.round((c.weight / sumWeights) * TARGET_TOTAL_WIDTH * 10) / 10)
+    }));
+
+    // Map optional column keys -> 1-based Excel column index & letter
+    const colIndexByKey = { stt: 1, name: 2 };
+    const colLetterByKey = { stt: "A", name: "B" };
+    activeOptCols.forEach((c, i) => {
+      const idx = 4 + i;
+      colIndexByKey[c.key] = idx;
+      colLetterByKey[c.key] = colLetter(idx);
+    });
 
     // Embed company logo at top-left (A1:B2)
     const logoBuffer = await loadLogoBuffer();
@@ -292,7 +314,7 @@ window.DhpDispatchExport = (function () {
 
     // Company Info merged C1:<last>2
     const C = Data.COMPANY_INFO;
-    ws.mergeCells(`C1:${lastColLetter}2`);
+    safeMerge(ws, 3, 1, totalGridCols, 2);
     const coCell = ws.getCell("C1");
     coCell.value = {
       richText: [
@@ -305,7 +327,7 @@ window.DhpDispatchExport = (function () {
     coCell.alignment = { vertical: "middle", horizontal: "left", wrapText: true };
 
     // Title Row 4
-    ws.mergeCells(`A4:${lastColLetter}4`);
+    safeMerge(ws, 1, 4, totalGridCols, 4);
     const titleCell = ws.getCell("A4");
     titleCell.value = "PHIẾU XUẤT KHO";
     titleCell.font = { name: FONT_NAME, size: 18, bold: true, color: { argb: "FF0F172A" } };
@@ -314,14 +336,14 @@ window.DhpDispatchExport = (function () {
 
     // Warehouse Subtitle Row 5
     const warehouseText = String(slip.warehouse || Data.DEFAULT_WAREHOUSE).trim() || Data.DEFAULT_WAREHOUSE;
-    ws.mergeCells(`A5:${lastColLetter}5`);
+    safeMerge(ws, 1, 5, totalGridCols, 5);
     const whCell = ws.getCell("A5");
     whCell.value = warehouseText.startsWith("(") ? warehouseText : `(${warehouseText})`;
     whCell.font = { name: FONT_NAME, size: 11, italic: true, color: { argb: "FF334155" } };
     whCell.alignment = { vertical: "middle", horizontal: "center" };
     ws.getRow(5).height = 20;
 
-    // Header Info Rows 6..8 (Ngày nhận hàng always blank dd/mm/yyyy format for handwriting on paper)
+    // Header Info Rows 6..8 (adapts cleanly to any number of grid columns 3..11)
     const infoRows = [
       { r: 6, lLabel: "Khách hàng:", lVal: slip.customerName || "", lBold: true, rLabel: "Ngày giao hàng:", rVal: Data.formatDateDisplay(slip.deliveryDate) },
       { r: 7, lLabel: "Người nhận:", lVal: slip.receiverName || "", lBold: false, rLabel: "Ngày nhận hàng:", rVal: MANUAL_RECEIVE_DATE_DISPLAY },
@@ -330,45 +352,74 @@ window.DhpDispatchExport = (function () {
 
     for (const ir of infoRows) {
       ws.getRow(ir.r).height = 20;
-      if (showPricing) {
-        ws.mergeCells(`A${ir.r}:B${ir.r}`);
-        ws.mergeCells(`C${ir.r}:F${ir.r}`);
-        ws.mergeCells(`G${ir.r}:H${ir.r}`);
-        ws.mergeCells(`I${ir.r}:K${ir.r}`);
+
+      if (totalGridCols >= 9) {
+        safeMerge(ws, 1, ir.r, 2, ir.r);
+        safeMerge(ws, 3, ir.r, 6, ir.r);
+        safeMerge(ws, 7, ir.r, 8, ir.r);
+        safeMerge(ws, 9, ir.r, totalGridCols, ir.r);
+        ws.getCell(ir.r, 1).value = ir.lLabel;
+        ws.getCell(ir.r, 3).value = ir.lVal;
+        ws.getCell(ir.r, 7).value = ir.rLabel;
+        ws.getCell(ir.r, 9).value = ir.rVal;
+        ws.getCell(ir.r, 1).font = { name: FONT_NAME, size: 11, bold: true };
+        ws.getCell(ir.r, 3).font = { name: FONT_NAME, size: 11, bold: ir.lBold };
+        ws.getCell(ir.r, 7).font = { name: FONT_NAME, size: 11, bold: true };
+        ws.getCell(ir.r, 9).font = { name: FONT_NAME, size: 11 };
+        ws.getCell(ir.r, 1).alignment = { vertical: "middle", horizontal: "left" };
+        ws.getCell(ir.r, 3).alignment = { vertical: "middle", horizontal: "left", wrapText: true };
+        ws.getCell(ir.r, 7).alignment = { vertical: "middle", horizontal: "right" };
+        ws.getCell(ir.r, 9).alignment = { vertical: "middle", horizontal: "left" };
+      } else if (totalGridCols >= 7) {
+        safeMerge(ws, 1, ir.r, 2, ir.r);
+        safeMerge(ws, 3, ir.r, 4, ir.r);
+        safeMerge(ws, 6, ir.r, totalGridCols, ir.r);
+        ws.getCell(ir.r, 1).value = ir.lLabel;
+        ws.getCell(ir.r, 3).value = ir.lVal;
+        ws.getCell(ir.r, 5).value = ir.rLabel;
+        ws.getCell(ir.r, 6).value = ir.rVal;
+        ws.getCell(ir.r, 1).font = { name: FONT_NAME, size: 11, bold: true };
+        ws.getCell(ir.r, 3).font = { name: FONT_NAME, size: 11, bold: ir.lBold };
+        ws.getCell(ir.r, 5).font = { name: FONT_NAME, size: 11, bold: true };
+        ws.getCell(ir.r, 6).font = { name: FONT_NAME, size: 11 };
+        ws.getCell(ir.r, 1).alignment = { vertical: "middle", horizontal: "left" };
+        ws.getCell(ir.r, 3).alignment = { vertical: "middle", horizontal: "left", wrapText: true };
+        ws.getCell(ir.r, 5).alignment = { vertical: "middle", horizontal: "right" };
+        ws.getCell(ir.r, 6).alignment = { vertical: "middle", horizontal: "left" };
+      } else if (totalGridCols >= 5) {
+        safeMerge(ws, 1, ir.r, 2, ir.r);
+        safeMerge(ws, 5, ir.r, totalGridCols, ir.r);
+        ws.getCell(ir.r, 1).value = ir.lLabel;
+        ws.getCell(ir.r, 3).value = ir.lVal;
+        ws.getCell(ir.r, 4).value = ir.rLabel;
+        ws.getCell(ir.r, 5).value = ir.rVal;
+        ws.getCell(ir.r, 1).font = { name: FONT_NAME, size: 11, bold: true };
+        ws.getCell(ir.r, 3).font = { name: FONT_NAME, size: 11, bold: ir.lBold };
+        ws.getCell(ir.r, 4).font = { name: FONT_NAME, size: 11, bold: true };
+        ws.getCell(ir.r, 5).font = { name: FONT_NAME, size: 11 };
+        ws.getCell(ir.r, 1).alignment = { vertical: "middle", horizontal: "left" };
+        ws.getCell(ir.r, 3).alignment = { vertical: "middle", horizontal: "left", wrapText: true };
+        ws.getCell(ir.r, 4).alignment = { vertical: "middle", horizontal: "right" };
+        ws.getCell(ir.r, 5).alignment = { vertical: "middle", horizontal: "left" };
       } else {
-        ws.mergeCells(`A${ir.r}:B${ir.r}`);
-        ws.mergeCells(`C${ir.r}:D${ir.r}`);
-        ws.mergeCells(`F${ir.r}:G${ir.r}`);
+        // 3 or 4 grid cols fallback
+        ws.getCell(ir.r, 1).value = ir.lLabel;
+        ws.getCell(ir.r, 2).value = ir.lVal;
+        safeMerge(ws, 3, ir.r, totalGridCols, ir.r);
+        ws.getCell(ir.r, 3).value = `${ir.rLabel} ${ir.rVal}`.trim();
+        ws.getCell(ir.r, 1).font = { name: FONT_NAME, size: 11, bold: true };
+        ws.getCell(ir.r, 2).font = { name: FONT_NAME, size: 11, bold: ir.lBold };
+        ws.getCell(ir.r, 3).font = { name: FONT_NAME, size: 11 };
+        ws.getCell(ir.r, 1).alignment = { vertical: "middle", horizontal: "left" };
+        ws.getCell(ir.r, 2).alignment = { vertical: "middle", horizontal: "left", wrapText: true };
+        ws.getCell(ir.r, 3).alignment = { vertical: "middle", horizontal: "right" };
       }
-
-      const cLL = ws.getCell(`A${ir.r}`);
-      cLL.value = ir.lLabel;
-      cLL.font = { name: FONT_NAME, size: 11, bold: true };
-      cLL.alignment = { vertical: "middle", horizontal: "left" };
-
-      const cLV = ws.getCell(`C${ir.r}`);
-      cLV.value = ir.lVal;
-      cLV.font = { name: FONT_NAME, size: 11, bold: ir.lBold };
-      cLV.alignment = { vertical: "middle", horizontal: "left", wrapText: true };
-
-      const rLblCol = showPricing ? "G" : "E";
-      const rValCol = showPricing ? "I" : "F";
-
-      const cRL = ws.getCell(`${rLblCol}${ir.r}`);
-      cRL.value = ir.rLabel;
-      cRL.font = { name: FONT_NAME, size: 11, bold: true };
-      cRL.alignment = { vertical: "middle", horizontal: "right" };
-
-      const cRV = ws.getCell(`${rValCol}${ir.r}`);
-      cRV.value = ir.rVal;
-      cRV.font = { name: FONT_NAME, size: 11 };
-      cRV.alignment = { vertical: "middle", horizontal: "left" };
     }
 
     // Row 9: Ghi chú chung
     ws.getRow(9).height = 20;
-    ws.mergeCells("A9:B9");
-    ws.mergeCells(`C9:${lastColLetter}9`);
+    safeMerge(ws, 1, 9, 2, 9);
+    safeMerge(ws, 3, 9, totalGridCols, 9);
     const cNoteL = ws.getCell("A9");
     cNoteL.value = "Ghi chú:";
     cNoteL.font = { name: FONT_NAME, size: 11, bold: true };
@@ -381,27 +432,6 @@ window.DhpDispatchExport = (function () {
     // Table Header Row 10
     ws.getRow(10).height = 34;
     ws.mergeCells("B10:C10");
-    const headers = showPricing
-      ? [
-          { col: "A", text: "STT" },
-          { col: "B", text: "TÊN SẢN PHẨM" },
-          { col: "D", text: "ĐÓNG GÓI\n(KG/1 TÚI)" },
-          { col: "E", text: "SỐ LƯỢNG\n(GÓI)" },
-          { col: "F", text: "SỐ LƯỢNG\n(KG)" },
-          { col: "G", text: "ĐƠN GIÁ" },
-          { col: "H", text: "CHIẾT KHẤU" },
-          { col: "I", text: "GIÁ SAU\nCHIẾT KHẤU" },
-          { col: "J", text: "THÀNH TIỀN" },
-          { col: "K", text: "GHI CHÚ" }
-        ]
-      : [
-          { col: "A", text: "STT" },
-          { col: "B", text: "TÊN SẢN PHẨM" },
-          { col: "D", text: "ĐÓNG GÓI\n(KG/1 TÚI)" },
-          { col: "E", text: "SỐ LƯỢNG\n(GÓI)" },
-          { col: "F", text: "SỐ LƯỢNG\n(KG)" },
-          { col: "G", text: "GHI CHÚ" }
-        ];
 
     for (let colIdx = 1; colIdx <= totalGridCols; colIdx++) {
       const cell = ws.getRow(10).getCell(colIdx);
@@ -410,34 +440,25 @@ window.DhpDispatchExport = (function () {
       cell.font = { name: FONT_NAME, size: 10.5, bold: true, color: { argb: "FF0F172A" } };
       cell.alignment = { vertical: "middle", horizontal: "center", wrapText: true };
     }
-    headers.forEach((h) => {
-      ws.getCell(`${h.col}10`).value = h.text;
+    ws.getCell("A10").value = "STT";
+    ws.getCell("B10").value = "TÊN SẢN PHẨM";
+    activeOptCols.forEach((c) => {
+      ws.getCell(`${colLetterByKey[c.key]}10`).value = c.headerExcel;
     });
 
     // Data Rows (ONLY filled items with qtyBags > 0!)
     const startRow = 11;
-    const noteCol = showPricing ? "K" : "G";
+    const packCol = colLetterByKey.packKg;
+    const qtyCol = colLetterByKey.qtyBags;
+    const priceCol = colLetterByKey.unitPrice;
+    const discCol = colLetterByKey.discountPct;
+    const afterCol = colLetterByKey.discountedPrice;
 
     filledItems.forEach((it, idx) => {
       const r = startRow + idx;
       const row = ws.getRow(r);
       row.height = 23;
       ws.mergeCells(`B${r}:C${r}`);
-
-      row.getCell("A").value = idx + 1;
-      row.getCell("B").value = it.name;
-      row.getCell("D").value = it.packKg;
-      row.getCell("E").value = it.qtyBags;
-      row.getCell("F").value = { formula: `D${r}*E${r}`, result: it.totalKg };
-
-      if (showPricing) {
-        row.getCell("G").value = it.unitPrice;
-        row.getCell("H").value = it.discountPct / 100;
-        row.getCell("I").value = { formula: `ROUND(G${r}*(1-H${r}),0)`, result: it.discountedPrice };
-        row.getCell("J").value = { formula: `I${r}*E${r}`, result: it.lineTotal };
-      }
-
-      row.getCell(noteCol).value = it.note || "";
 
       for (let c = 1; c <= totalGridCols; c++) {
         const cell = row.getCell(c);
@@ -446,24 +467,59 @@ window.DhpDispatchExport = (function () {
         cell.alignment = { vertical: "middle", horizontal: "center", wrapText: true };
       }
 
+      row.getCell("A").value = idx + 1;
+      row.getCell("B").value = it.name;
       row.getCell("B").alignment = { vertical: "middle", horizontal: "left", wrapText: true };
-      row.getCell(noteCol).alignment = { vertical: "middle", horizontal: "left", wrapText: true };
 
-      row.getCell("D").numFmt = intOrDecNumFmt(it.packKg);
-      row.getCell("E").numFmt = intOrDecNumFmt(it.qtyBags);
-      row.getCell("E").font = { name: FONT_NAME, size: 11, bold: true };
-      row.getCell("F").numFmt = intOrDecNumFmt(it.totalKg);
+      for (const col of activeOptCols) {
+        const colL = colLetterByKey[col.key];
+        const cell = row.getCell(colL);
 
-      if (showPricing) {
-        row.getCell("G").alignment = { vertical: "middle", horizontal: "right" };
-        row.getCell("G").numFmt = "#,##0";
-        row.getCell("H").alignment = { vertical: "middle", horizontal: "center" };
-        row.getCell("H").numFmt = intOrDecPctFmt(it.discountPct);
-        row.getCell("I").alignment = { vertical: "middle", horizontal: "right" };
-        row.getCell("I").numFmt = "#,##0";
-        row.getCell("J").alignment = { vertical: "middle", horizontal: "right" };
-        row.getCell("J").numFmt = "#,##0";
-        row.getCell("J").font = { name: FONT_NAME, size: 11, bold: true };
+        if (col.key === "packKg") {
+          cell.value = it.packKg;
+          cell.numFmt = intOrDecNumFmt(it.packKg);
+        } else if (col.key === "qtyBags") {
+          cell.value = it.qtyBags;
+          cell.numFmt = intOrDecNumFmt(it.qtyBags);
+          cell.font = { name: FONT_NAME, size: 11, bold: true };
+        } else if (col.key === "totalKg") {
+          cell.value =
+            packCol && qtyCol
+              ? { formula: `${packCol}${r}*${qtyCol}${r}`, result: it.totalKg }
+              : it.totalKg;
+          cell.numFmt = intOrDecNumFmt(it.totalKg);
+        } else if (col.key === "unitPrice") {
+          cell.value = it.unitPrice;
+          cell.alignment = { vertical: "middle", horizontal: "right" };
+          cell.numFmt = "#,##0";
+        } else if (col.key === "discountPct") {
+          cell.value = it.discountPct / 100;
+          cell.alignment = { vertical: "middle", horizontal: "center" };
+          cell.numFmt = intOrDecPctFmt(it.discountPct);
+        } else if (col.key === "discountedPrice") {
+          cell.value =
+            priceCol && discCol
+              ? { formula: `ROUND(${priceCol}${r}*(1-${discCol}${r}),0)`, result: it.discountedPrice }
+              : it.discountedPrice;
+          cell.alignment = { vertical: "middle", horizontal: "right" };
+          cell.numFmt = "#,##0";
+        } else if (col.key === "lineTotal") {
+          if (afterCol && qtyCol) {
+            cell.value = { formula: `${afterCol}${r}*${qtyCol}${r}`, result: it.lineTotal };
+          } else if (priceCol && discCol && qtyCol) {
+            cell.value = { formula: `ROUND(${priceCol}${r}*(1-${discCol}${r}),0)*${qtyCol}${r}`, result: it.lineTotal };
+          } else if (priceCol && qtyCol && it.discountPct === 0) {
+            cell.value = { formula: `${priceCol}${r}*${qtyCol}${r}`, result: it.lineTotal };
+          } else {
+            cell.value = it.lineTotal;
+          }
+          cell.alignment = { vertical: "middle", horizontal: "right" };
+          cell.numFmt = "#,##0";
+          cell.font = { name: FONT_NAME, size: 11, bold: true };
+        } else if (col.key === "note") {
+          cell.value = it.note || "";
+          cell.alignment = { vertical: "middle", horizontal: "left", wrapText: true };
+        }
       }
     });
 
@@ -472,7 +528,6 @@ window.DhpDispatchExport = (function () {
     const totalRowIdx = lastDataRow + 1;
     const totalRow = ws.getRow(totalRowIdx);
     totalRow.height = 25;
-    ws.mergeCells(`A${totalRowIdx}:D${totalRowIdx}`);
 
     for (let c = 1; c <= totalGridCols; c++) {
       const cell = totalRow.getCell(c);
@@ -482,16 +537,31 @@ window.DhpDispatchExport = (function () {
       cell.alignment = { vertical: "middle", horizontal: "center" };
     }
 
-    totalRow.getCell("A").value = "TỔNG:";
-    totalRow.getCell("E").value = { formula: `SUM(E${startRow}:E${lastDataRow})`, result: totalBags };
-    totalRow.getCell("E").numFmt = intOrDecNumFmt(totalBags);
-    totalRow.getCell("F").value = { formula: `SUM(F${startRow}:F${lastDataRow})`, result: totalKg };
-    totalRow.getCell("F").numFmt = intOrDecNumFmt(totalKg);
+    const summableGridIdxs = ["qtyBags", "totalKg", "lineTotal"]
+      .map((k) => colIndexByKey[k])
+      .filter((n) => Number.isInteger(n))
+      .sort((a, b) => a - b);
 
-    if (showPricing) {
-      totalRow.getCell("J").value = { formula: `SUM(J${startRow}:J${lastDataRow})`, result: totalAmount };
-      totalRow.getCell("J").numFmt = "#,##0";
-      totalRow.getCell("J").alignment = { vertical: "middle", horizontal: "right" };
+    const mergeEndForTotalLabel =
+      summableGridIdxs.length > 0 ? Math.max(3, summableGridIdxs[0] - 1) : 3;
+    safeMerge(ws, 1, totalRowIdx, mergeEndForTotalLabel, totalRowIdx);
+    totalRow.getCell("A").value = "TỔNG:";
+
+    if (colLetterByKey.qtyBags) {
+      const colL = colLetterByKey.qtyBags;
+      totalRow.getCell(colL).value = { formula: `SUM(${colL}${startRow}:${colL}${lastDataRow})`, result: totalBags };
+      totalRow.getCell(colL).numFmt = intOrDecNumFmt(totalBags);
+    }
+    if (colLetterByKey.totalKg) {
+      const colL = colLetterByKey.totalKg;
+      totalRow.getCell(colL).value = { formula: `SUM(${colL}${startRow}:${colL}${lastDataRow})`, result: totalKg };
+      totalRow.getCell(colL).numFmt = intOrDecNumFmt(totalKg);
+    }
+    if (colLetterByKey.lineTotal) {
+      const colL = colLetterByKey.lineTotal;
+      totalRow.getCell(colL).value = { formula: `SUM(${colL}${startRow}:${colL}${lastDataRow})`, result: totalAmount };
+      totalRow.getCell(colL).numFmt = "#,##0";
+      totalRow.getCell(colL).alignment = { vertical: "middle", horizontal: "right" };
     }
 
     // Signatures Block + Generous Handwritten Signing Space (~3.5cm / 5 blank rows included in printArea)
@@ -500,32 +570,31 @@ window.DhpDispatchExport = (function () {
     ws.getRow(sigTitleRowIdx).height = 20;
     ws.getRow(sigSubRowIdx).height = 28;
 
-    const sigCols = showPricing
+    const partitions = buildSignaturePartitions(totalGridCols);
+    const sigMeta = partitions
       ? [
-          { range: `A${sigTitleRowIdx}:B${sigTitleRowIdx}`, subRange: `A${sigSubRowIdx}:B${sigSubRowIdx}`, title: "Thủ kho", sub: "(Ký, ghi rõ họ tên)" },
-          { range: `C${sigTitleRowIdx}:E${sigTitleRowIdx}`, subRange: `C${sigSubRowIdx}:E${sigSubRowIdx}`, title: "Kế toán", sub: "(Ký, ghi rõ họ tên)" },
-          { range: `F${sigTitleRowIdx}:H${sigTitleRowIdx}`, subRange: `F${sigSubRowIdx}:H${sigSubRowIdx}`, title: "Người bán", sub: "(Ký, ghi rõ họ tên)" },
-          { range: `I${sigTitleRowIdx}:K${sigTitleRowIdx}`, subRange: `I${sigSubRowIdx}:K${sigSubRowIdx}`, title: "Người nhận", sub: "(Ký và ghi rõ họ tên, xác nhận đã nhận đầy đủ hàng hóa)" }
+          { span: partitions[0], title: "Thủ kho", sub: "(Ký, ghi rõ họ tên)" },
+          { span: partitions[1], title: "Kế toán", sub: "(Ký, ghi rõ họ tên)" },
+          { span: partitions[2], title: "Người bán", sub: "(Ký, ghi rõ họ tên)" },
+          { span: partitions[3], title: "Người nhận", sub: "(Ký và ghi rõ họ tên, xác nhận đã nhận đầy đủ hàng hóa)" }
         ]
       : [
-          { range: `A${sigTitleRowIdx}:B${sigTitleRowIdx}`, subRange: `A${sigSubRowIdx}:B${sigSubRowIdx}`, title: "Thủ kho", sub: "(Ký, ghi rõ họ tên)" },
-          { range: `C${sigTitleRowIdx}:D${sigTitleRowIdx}`, subRange: `C${sigSubRowIdx}:D${sigSubRowIdx}`, title: "Kế toán", sub: "(Ký, ghi rõ họ tên)" },
-          { range: `E${sigTitleRowIdx}:F${sigTitleRowIdx}`, subRange: `E${sigSubRowIdx}:F${sigSubRowIdx}`, title: "Người bán", sub: "(Ký, ghi rõ họ tên)" },
-          { range: `G${sigTitleRowIdx}:G${sigTitleRowIdx}`, subRange: `G${sigSubRowIdx}:G${sigSubRowIdx}`, title: "Người nhận", sub: "(Ký và ghi rõ họ tên, xác nhận đã nhận đầy đủ hàng hóa)" }
+          { span: [1, 1], title: "Thủ kho", sub: "(Ký, ghi rõ họ tên)" },
+          { span: [2, 2], title: "Kế toán / Người bán", sub: "(Ký, ghi rõ họ tên)" },
+          { span: [3, 3], title: "Người nhận", sub: "(Ký và ghi rõ họ tên, xác nhận đã nhận đầy đủ hàng hóa)" }
         ];
 
-    sigCols.forEach((sc) => {
-      const [tStart, tEnd] = sc.range.split(":");
-      const [sStart, sEnd] = sc.subRange.split(":");
-      if (tStart !== tEnd) ws.mergeCells(sc.range);
-      if (sStart !== sEnd) ws.mergeCells(sc.subRange);
+    sigMeta.forEach((sc) => {
+      const [c1, c2] = sc.span;
+      safeMerge(ws, c1, sigTitleRowIdx, c2, sigTitleRowIdx);
+      safeMerge(ws, c1, sigSubRowIdx, c2, sigSubRowIdx);
 
-      const tCell = ws.getCell(tStart);
+      const tCell = ws.getCell(sigTitleRowIdx, c1);
       tCell.value = sc.title;
       tCell.font = { name: FONT_NAME, size: 11, bold: true };
       tCell.alignment = { vertical: "middle", horizontal: "center" };
 
-      const sCell = ws.getCell(sStart);
+      const sCell = ws.getCell(sigSubRowIdx, c1);
       sCell.value = sc.sub;
       sCell.font = { name: FONT_NAME, size: 9.5, italic: true, color: { argb: "FF475569" } };
       sCell.alignment = { vertical: "top", horizontal: "center", wrapText: true };
@@ -536,7 +605,6 @@ window.DhpDispatchExport = (function () {
     for (let r = sigSubRowIdx + 1; r <= sigBottomRow; r++) {
       ws.getRow(r).height = 20;
     }
-    // Anchor bottom row with a space & explicit printArea so Excel always preserves signing space when printing
     ws.getCell(`A${sigBottomRow}`).value = " ";
     ws.pageSetup.printArea = `A1:${lastColLetter}${sigBottomRow}`;
 
@@ -573,7 +641,6 @@ window.DhpDispatchExport = (function () {
       Shared.ensurePdfLib()
     ]);
 
-    // Mount an isolated crisp A4 Landscape stage off-screen (1122px ≈ 297mm @ 96dpi)
     const stage = document.createElement("div");
     stage.className = "pxk-pdf-render-stage";
     stage.innerHTML = buildSlipPreviewHtml(slip);
@@ -590,7 +657,6 @@ window.DhpDispatchExport = (function () {
       });
 
       const pdfDoc = await PDFLib.PDFDocument.create();
-      // Exact A4 Landscape dimensions in PDF points: 297mm × 210mm = 841.89 × 595.28 pt
       const pageW = 841.89;
       const pageH = 595.28;
       const margin = 22;
@@ -612,7 +678,6 @@ window.DhpDispatchExport = (function () {
           height: renderedTotalH
         });
       } else {
-        // Multi-page vertical slicing if user adds many custom items
         const sliceCanvasH = Math.floor(availH / scaleToFitW);
         let yOffset = 0;
         while (yOffset < canvas.height) {

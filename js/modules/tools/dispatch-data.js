@@ -122,6 +122,42 @@ window.DhpDispatchData = (function () {
       .slice(0, 36);
   }
 
+  const OPTIONAL_COLUMNS = [
+    { key: "packKg", label: "Đóng gói (kg/túi)", headerHtml: "ĐÓNG GÓI<br/>(KG/1 TÚI)", headerExcel: "ĐÓNG GÓI\n(KG/1 TÚI)", weight: 12, minW: 10 },
+    { key: "qtyBags", label: "Số lượng (gói)", headerHtml: "SỐ LƯỢNG<br/>(GÓI)", headerExcel: "SỐ LƯỢNG\n(GÓI)", weight: 12, minW: 10 },
+    { key: "totalKg", label: "Số lượng (kg)", headerHtml: "SỐ LƯỢNG<br/>(KG)", headerExcel: "SỐ LƯỢNG\n(KG)", weight: 13, minW: 10 },
+    { key: "unitPrice", label: "Đơn giá gốc", headerHtml: "ĐƠN GIÁ", headerExcel: "ĐƠN GIÁ", weight: 14, minW: 11, isPricing: true },
+    { key: "discountPct", label: "Chiết khấu (%)", headerHtml: "CHIẾT<br/>KHẤU", headerExcel: "CHIẾT KHẤU", weight: 11, minW: 10, isPricing: true },
+    { key: "discountedPrice", label: "Giá sau CK", headerHtml: "GIÁ SAU<br/>CHIẾT KHẤU", headerExcel: "GIÁ SAU\nCHIẾT KHẤU", weight: 15, minW: 12, isPricing: true },
+    { key: "lineTotal", label: "Thành tiền", headerHtml: "THÀNH TIỀN", headerExcel: "THÀNH TIỀN", weight: 17, minW: 13, isPricing: true },
+    { key: "note", label: "Ghi chú", headerHtml: "GHI CHÚ", headerExcel: "GHI CHÚ", weight: 20, minW: 14 }
+  ];
+
+  const DEFAULT_VISIBLE_COLS = {
+    packKg: true,
+    qtyBags: true,
+    totalKg: true,
+    unitPrice: true,
+    discountPct: true,
+    discountedPrice: true,
+    lineTotal: true,
+    note: true
+  };
+
+  function normalizeVisibleCols(raw, fallbackShowPricing = true) {
+    const showPrice = Boolean(fallbackShowPricing);
+    const out = {};
+    for (const col of OPTIONAL_COLUMNS) {
+      const defVal = col.isPricing ? showPrice : true;
+      out[col.key] = raw && typeof raw === "object" && raw[col.key] !== undefined ? Boolean(raw[col.key]) : defVal;
+    }
+    return out;
+  }
+
+  function hasAnyPricingCol(visibleCols = {}) {
+    return OPTIONAL_COLUMNS.some((c) => c.isPricing && Boolean(visibleCols[c.key]));
+  }
+
   function buildExportFilename(slip, ext) {
     const cust = sanitizeFilenamePart(slip?.customerName || "khach_le") || "khach_le";
     const dt = String(slip?.deliveryDate || todayIso()).replace(/[^0-9-]/g, "");
@@ -134,6 +170,10 @@ window.DhpDispatchData = (function () {
     WAREHOUSE_OPTIONS,
     DEFAULT_PRODUCTS,
     DEFAULT_CUSTOMERS,
+    OPTIONAL_COLUMNS,
+    DEFAULT_VISIBLE_COLS,
+    normalizeVisibleCols,
+    hasAnyPricingCol,
     normalizeSearch,
     formatNumber,
     formatCurrency,
