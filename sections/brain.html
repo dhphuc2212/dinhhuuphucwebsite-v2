@@ -35,19 +35,28 @@
         ></textarea>
 
         <div id="sbMediaPreviewChip" class="sb-media-chip hidden"></div>
+        <div id="sbUploadProgressWrap" class="sb-upload-progress hidden" aria-live="polite">
+          <div class="sb-upload-progress-meta">
+            <span id="sbUploadProgressLabel">Đang tải lên...</span>
+            <strong id="sbUploadProgressPct">0%</strong>
+          </div>
+          <div class="sb-upload-progress-track">
+            <div id="sbUploadProgressBar" class="sb-upload-progress-bar" style="width:0%"></div>
+          </div>
+        </div>
 
         <div class="sb-add-footer">
           <div class="sb-attach-group">
-            <label class="pdf-file-picker-label sb-attach-label" for="sbMediaFileInput" title="Đính kèm ảnh chụp màn hình, audio, video ngắn hoặc PDF (≤ 10MB)">
+            <label class="pdf-file-picker-label sb-attach-label" for="sbMediaFileInput" title="Đính kèm ảnh chụp màn hình, audio, video hoặc PDF (tối đa 200MB)">
               <span>📎 Ảnh / Audio / Video / PDF</span>
               <input
                 type="file"
                 id="sbMediaFileInput"
                 class="pdf-file-picker-input"
-                accept="image/png,image/jpeg,image/webp,audio/*,video/mp4,video/webm,application/pdf"
+                accept="image/png,image/jpeg,image/webp,audio/*,video/mp4,video/webm,video/quicktime,video/3gpp,application/pdf,.mp4,.webm,.mov,.3gp,.m4a,.mp3,.wav,.ogg,.aac,.pdf"
               />
             </label>
-            <span class="sb-attach-hint">Hỗ trợ Ctrl+V ảnh (≤ 10MB)</span>
+            <span class="sb-attach-hint">Hỗ trợ Ctrl+V ảnh • Video/Audio tới 200MB</span>
           </div>
           <button type="submit" id="sbQuickIngestBtn" class="btn btn-primary btn-sm">⚡ Phân tích & Lưu</button>
         </div>

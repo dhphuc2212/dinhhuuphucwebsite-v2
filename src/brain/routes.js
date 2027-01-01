@@ -1,10 +1,17 @@
-import { corsPreflight, jsonRes } from "../shared/http.js";
+import { corsPreflight, jsonRes, randomId } from "../shared/http.js";
 import { resolveUserEmail } from "../shared/session.js";
 import { scheduleBackground } from "../shared/host-drive.js";
-import { detectSourceCategory } from "./extractors.js";
+import { detectSourceCategory, fetchBasicMetadata } from "./extractors.js";
+import {
+  CLIENT_UPLOAD_CHUNK_BYTES,
+  MAX_CLIENT_MEDIA_BYTES,
+  initGeminiResumableUpload,
+  uploadChunkToGemini
+} from "./gemini-files.js";
 import {
   GEMINI_MODEL,
   GEMINI_MODELS,
+  analyzeGeminiFileWithAI,
   analyzeMediaWithGemini,
   analyzeTextIdeaWithAI,
   analyzeUrlWithAI,
@@ -29,12 +36,18 @@ const ALLOWED_MEDIA_MIMES = new Set([
   "audio/wav",
   "audio/mp4",
   "audio/m4a",
+  "audio/x-m4a",
   "audio/ogg",
   "audio/webm",
+  "audio/aac",
   "video/mp4",
   "video/webm",
+  "video/quicktime",
+  "video/3gpp",
   "application/pdf"
 ]);
+
+const PROBE_ALLOWED_HOST_RE = /^(?:(?:www|m|web|mbasic|vt|vm)\.)?(?:facebook\.com|fb\.watch|tiktok\.com|youtube\.com|youtu\.be)$/i;
 
 async function answerFromStoredBrainWithReasoning(question, memories, env) {
   const contextBlocks = memories.map((m, idx) => {
@@ -116,8 +129,37 @@ export async function handleSecondBrainRoutes(pathname, request, env, ctx) {
   if (!pathname.startsWith("/api/brain")) return null;
   if (request.method === "OPTIONS") return corsPreflight();
 
-  // Live diagnostic endpoint testing Gemini API + Cloudflare KV in parallel
+  // Live diagnostic endpoint testing Gemini API + Cloudflare KV in parallel (plus optional allowlisted social URL probe)
   if (pathname === "/api/brain/health" && request.method === "GET") {
+    const reqUrl = new URL(request.url);
+    const probeUrl = (reqUrl.searchParams.get("probeUrl") || "").trim();
+    if (probeUrl) {
+      try {
+        const parsed = new URL(probeUrl);
+        if (!/^https?:$/i.test(parsed.protocol) || !PROBE_ALLOWED_HOST_RE.test(parsed.hostname)) {
+          return jsonRes({ ok: false, error: "Tên miền không nằm trong danh sách kiểm thử." }, 400);
+        }
+        const meta = await fetchBasicMetadata(probeUrl, env);
+        return jsonRes({
+          ok: true,
+          probe: {
+            category: meta?.category || "",
+            title: meta?.title || "",
+            descriptionPreview: String(meta?.description || meta?.snippet || "").slice(0, 220),
+            finalUrl: meta?.finalUrl || probeUrl,
+            hasVideoStream: Boolean(meta?.videoUrl),
+            videoSizeBytes: meta?.videoSizeBytes || 0,
+            videoMimeType: meta?.videoMimeType || "",
+            videoSource: meta?.videoSource || "",
+            videoTooLarge: Boolean(meta?.videoTooLarge),
+            isPrivateBlocked: Boolean(meta?.isPrivateBlocked)
+          }
+        });
+      } catch {
+        return jsonRes({ ok: false, error: "Đường dẫn kiểm thử không hợp lệ." }, 400);
+      }
+    }
+
     const report = await checkSystemHealth(env);
     return jsonRes(report, 200);
   }
@@ -128,6 +170,97 @@ export async function handleSecondBrainRoutes(pathname, request, env, ctx) {
       { authenticated: false, items: [], error: "Vui lòng đăng nhập Google để dùng Bộ não thứ 2." },
       200
     );
+  }
+
+  // Resumable chunked media upload (up to 200 MB) straight to Gemini File API temporary storage
+  if (pathname === "/api/brain/media/init" && request.method === "POST") {
+    try {
+      const body = await request.json();
+      const fileName = String(body.fileName || "media.mp4").trim().slice(0, 160);
+      const mimeType = String(body.mimeType || "").toLowerCase().trim();
+      const fileSize = Number(body.fileSize) || 0;
+
+      if (!ALLOWED_MEDIA_MIMES.has(mimeType)) {
+        return jsonRes({ ok: false, error: `Định dạng tệp chưa hỗ trợ (${mimeType || "unknown"}).` }, 400);
+      }
+      if (fileSize <= 0 || fileSize > MAX_CLIENT_MEDIA_BYTES) {
+        return jsonRes(
+          { ok: false, error: "Dung lượng tệp vượt quá giới hạn 200MB cho mỗi lần phân tích." },
+          400
+        );
+      }
+      if (!env?.GEMINI_API_KEY) {
+        return jsonRes({ ok: false, error: "Hệ thống AI chưa sẵn sàng xử lý tệp lớn lúc này." }, 503);
+      }
+
+      const uploadUrl = await initGeminiResumableUpload({
+        fileName,
+        mimeType,
+        fileSize,
+        apiKey: env.GEMINI_API_KEY
+      });
+      const uploadId = randomId(18);
+      await env.AUTH_SESSIONS.put(
+        `brain_upload:${uploadId}`,
+        JSON.stringify({ uploadUrl, email, fileName, mimeType, fileSize, createdAt: Date.now() }),
+        { expirationTtl: 3600 }
+      );
+
+      return jsonRes({
+        ok: true,
+        uploadId,
+        chunkSize: CLIENT_UPLOAD_CHUNK_BYTES,
+        maxBytes: MAX_CLIENT_MEDIA_BYTES
+      });
+    } catch (err) {
+      return jsonRes({ ok: false, error: err?.message || "Không khởi tạo được phiên tải tệp." }, 500);
+    }
+  }
+
+  if (pathname === "/api/brain/media/chunk" && request.method === "PUT") {
+    try {
+      const reqUrl = new URL(request.url);
+      const uploadId = (reqUrl.searchParams.get("uploadId") || "").trim();
+      const offset = Number(reqUrl.searchParams.get("offset") || "0") || 0;
+      const isFinal = reqUrl.searchParams.get("final") === "1";
+
+      if (!uploadId) {
+        return jsonRes({ ok: false, error: "Thiếu mã phiên tải lên." }, 400);
+      }
+      const rawMeta = await env.AUTH_SESSIONS.get(`brain_upload:${uploadId}`);
+      if (!rawMeta) {
+        return jsonRes({ ok: false, error: "Phiên tải tệp đã hết hạn. Vui lòng thử tải lại." }, 410);
+      }
+      const meta = JSON.parse(rawMeta);
+      if (meta.email !== email) {
+        return jsonRes({ ok: false, error: "Không có quyền sử dụng phiên tải lên này." }, 403);
+      }
+
+      const chunkBuf = await request.arrayBuffer();
+      if (!chunkBuf || chunkBuf.byteLength <= 0) {
+        return jsonRes({ ok: false, error: "Gói dữ liệu tải lên bị rỗng." }, 400);
+      }
+
+      const result = await uploadChunkToGemini({
+        uploadUrl: meta.uploadUrl,
+        bodyStream: chunkBuf,
+        contentLength: chunkBuf.byteLength,
+        offset,
+        isFinal
+      });
+
+      if (isFinal) {
+        await env.AUTH_SESSIONS.delete(`brain_upload:${uploadId}`);
+      }
+
+      return jsonRes({
+        ok: true,
+        done: Boolean(result.done),
+        file: result.file || null
+      });
+    } catch (err) {
+      return jsonRes({ ok: false, error: err?.message || "Lỗi khi gửi phần dữ liệu tệp lên hệ thống." }, 500);
+    }
   }
 
   if (pathname === "/api/brain" && request.method === "GET") {
@@ -177,30 +310,73 @@ export async function handleSecondBrainRoutes(pathname, request, env, ctx) {
       const urlMatch = rawContent.match(/https?:\/\/[^\s)]+/i);
       const sourceUrl = String(body.sourceUrl || (urlMatch ? urlMatch[0] : "")).trim().slice(0, 500);
       const media = body.media && typeof body.media === "object" ? body.media : null;
+      const geminiFile = body.geminiFile && typeof body.geminiFile === "object" ? body.geminiFile : null;
       const skipAi = Boolean(body.skipAi);
 
-      if (!rawContent && !sourceUrl && !capturedText && !media) {
+      if (!rawContent && !sourceUrl && !capturedText && !media && !geminiFile) {
         return jsonRes({ error: "Vui lòng nhập ý tưởng, đường dẫn hoặc đính kèm ảnh/audio/video." }, 400);
       }
 
       let title = String(body.title || "").trim().slice(0, 180);
       let summary = rawContent || capturedText;
-      let category = String(body.category || detectSourceCategory(sourceUrl, Boolean(media))).toLowerCase().trim();
+      let category = String(body.category || detectSourceCategory(sourceUrl, Boolean(media || geminiFile)))
+        .toLowerCase()
+        .trim();
       let tags = Array.isArray(body.tags)
         ? body.tags.map((t) => String(t).replace(/^#/, "").trim()).filter(Boolean).slice(0, 12)
         : [];
       let provider = "";
-      let sourceType = body.sourceType || (media ? "ai_media" : capturedText ? "bookmarklet" : sourceUrl ? "ai_url" : skipAi ? "manual" : "ai_idea");
+      let videoAnalyzed = false;
+      let videoNote = "";
+      let sourceType =
+        body.sourceType ||
+        (geminiFile || media
+          ? "ai_media"
+          : capturedText
+          ? "bookmarklet"
+          : sourceUrl
+          ? "ai_url"
+          : skipAi
+          ? "manual"
+          : "ai_idea");
 
-      // 1) Multimodal attachment (screenshot / audio / short video / PDF)
-      if (media && media.base64) {
+      // 1a) Large uploaded media file via Gemini File API (up to 200 MB)
+      if (geminiFile && (geminiFile.uri || geminiFile.name)) {
+        const fileRes = await analyzeGeminiFileWithAI(
+          {
+            fileUri: String(geminiFile.uri || ""),
+            fileName: String(geminiFile.name || ""),
+            mimeType: String(geminiFile.mimeType || "video/mp4"),
+            displayName: String(geminiFile.fileName || "").slice(0, 160),
+            sourceUrl,
+            category: body.category || "",
+            userNote: rawContent
+          },
+          env,
+          ctx
+        );
+        if (!fileRes.ok) {
+          return jsonRes(
+            { ok: false, error: fileRes.error || "AI chưa phân tích được tệp này. Bạn hãy thử lại nhé." },
+            502
+          );
+        }
+        const d = fileRes.data;
+        if (!title && d.title) title = d.title.slice(0, 180);
+        summary = rawContent ? `${d.summary}\n\nGhi chú của bạn: ${rawContent}` : d.summary;
+        category = body.category || d.category || category;
+        if (tags.length === 0 && d.tags?.length) tags = d.tags;
+        provider = d.provider || GEMINI_MODEL;
+        videoAnalyzed = Boolean(d.videoAnalyzed);
+      } else if (media && media.base64) {
+        // 1b) Inline small media attachment (≤ 8 MB base64)
         const mimeType = String(media.mimeType || "").toLowerCase().trim();
         if (!ALLOWED_MEDIA_MIMES.has(mimeType)) {
           return jsonRes({ error: `Định dạng tệp chưa hỗ trợ (${mimeType || "unknown"}).` }, 400);
         }
         const rawB64 = String(media.base64).replace(/^data:[^;]+;base64,/, "");
         if (rawB64.length > 14_500_000) {
-          return jsonRes({ error: "Tệp vượt quá giới hạn ~10MB cho một lần phân tích trực tiếp." }, 400);
+          return jsonRes({ error: "Tệp vượt quá giới hạn gửi trực tiếp. Vui lòng chọn lại để tải theo mảnh (tới 200MB)." }, 400);
         }
         const mediaRes = await analyzeMediaWithGemini(
           {
@@ -221,22 +397,29 @@ export async function handleSecondBrainRoutes(pathname, request, env, ctx) {
         category = body.category || d.category || category;
         if (tags.length === 0 && d.tags?.length) tags = d.tags;
         provider = d.provider || GEMINI_MODEL;
+        videoAnalyzed = /^(video|audio)\//i.test(mimeType);
       } else if (!skipAi && (sourceUrl || capturedText)) {
         // 2) URL (YouTube / TikTok / Facebook / Web) or Bookmarklet captured post
         const userNote = sourceUrl ? rawContent.replace(sourceUrl, "").trim() : rawContent;
-        const aiMeta = await analyzeUrlWithAI(sourceUrl, userNote, capturedText, env);
+        const aiMeta = await analyzeUrlWithAI(sourceUrl, userNote, capturedText, env, ctx);
+        if (aiMeta?.blocked) {
+          return jsonRes({ ok: false, blocked: true, error: aiMeta.blockReason }, 200);
+        }
         if (aiMeta) {
           if (!title && aiMeta.title) title = aiMeta.title.slice(0, 180);
           if (aiMeta.summary) {
-            summary = userNote && !aiMeta.summary.includes(userNote)
-              ? `${aiMeta.summary}\n\nGhi chú thêm: ${userNote}`
-              : aiMeta.summary;
+            summary =
+              userNote && !aiMeta.summary.includes(userNote)
+                ? `${aiMeta.summary}\n\nGhi chú thêm: ${userNote}`
+                : aiMeta.summary;
           }
           if (!body.category && aiMeta.category) category = aiMeta.category;
           if (tags.length === 0 && Array.isArray(aiMeta.tags) && aiMeta.tags.length > 0) {
             tags = aiMeta.tags;
           }
           provider = aiMeta.provider || "";
+          videoAnalyzed = Boolean(aiMeta.videoAnalyzed);
+          videoNote = aiMeta.videoNote || "";
         }
       } else if (!skipAi && rawContent) {
         // 3) Raw Idea / Personal Note without URL -> AI structures & tags automatically
@@ -258,7 +441,7 @@ export async function handleSecondBrainRoutes(pathname, request, env, ctx) {
       if (saved) {
         scheduleBackground(ctx, syncBrainToHostDrive(email, env));
       }
-      return jsonRes({ ok: true, item: saved, provider });
+      return jsonRes({ ok: true, item: saved, provider, videoAnalyzed, videoNote });
     } catch {
       return jsonRes({ error: "Không thể lưu vào Bộ não thứ 2." }, 500);
     }

@@ -1,4 +1,6 @@
 import { detectSourceCategory, extractYouTubeId, fetchBasicMetadata } from "./extractors.js";
+import { deleteGeminiFile, uploadRemoteVideoToGemini, waitForGeminiFileActive } from "./gemini-files.js";
+import { scheduleBackground } from "../shared/host-drive.js";
 
 export const GEMINI_MODEL = "gemini-3.5-flash-lite";
 export const GEMINI_MODELS = [
@@ -118,11 +120,154 @@ async function callWorkersAiJson(promptText, env, fallbackCategory = "idea") {
   }
 }
 
-export async function analyzeUrlWithAI(rawUrl, userNote = "", capturedText = "", env = {}) {
-  const basic = await fetchBasicMetadata(rawUrl);
+export async function analyzeGeminiFileWithAI(
+  {
+    fileUri = "",
+    fileName = "",
+    mimeType = "video/mp4",
+    displayName = "",
+    sourceUrl = "",
+    category = "",
+    titleHint = "",
+    captionHint = "",
+    userNote = ""
+  },
+  env = {},
+  ctx = null
+) {
+  if (!env?.GEMINI_API_KEY) {
+    return { ok: false, error: "Chưa cấu hình GEMINI_API_KEY." };
+  }
+
+  let activeUri = fileUri;
+  let activeMime = mimeType || "video/mp4";
+
+  try {
+    if (fileName) {
+      const waitRes = await waitForGeminiFileActive(fileName, env.GEMINI_API_KEY, 45000);
+      if (!waitRes.ok) {
+        return { ok: false, error: waitRes.error || "Video chưa sẵn sàng để AI phân tích." };
+      }
+      if (waitRes.file?.uri) activeUri = waitRes.file.uri;
+      if (waitRes.file?.mimeType) activeMime = waitRes.file.mimeType;
+    }
+
+    if (!activeUri) {
+      return { ok: false, error: "Thiếu đường dẫn tệp tạm để AI phân tích." };
+    }
+
+    const fallbackCat = category || (sourceUrl ? detectSourceCategory(sourceUrl, true) : "media");
+    const isVideoOrAudio = /^(video|audio)\//i.test(activeMime);
+    const promptText = [
+      sourceUrl ? `Đường dẫn nguồn: ${sourceUrl}` : "",
+      displayName ? `Tên tệp: ${displayName}` : "",
+      titleHint ? `Tiêu đề gốc: ${titleHint}` : "",
+      captionHint ? `Caption / Mô tả gốc:\n${captionHint.slice(0, 2000)}` : "",
+      userNote ? `Ghi chú từ người dùng: ${userNote}` : "",
+      isVideoOrAudio
+        ? "Hãy XEM kỹ hình ảnh, chữ trên màn hình và NGHE trọn vẹn lời thoại/âm thanh trong video/audio này. Ghi lại đầy đủ câu chuyện, lập luận, bài học, con số và thông điệp chính để lưu vào Second Brain."
+        : "Hãy đọc kỹ toàn bộ chữ, hình ảnh và nội dung trong tệp đính kèm này để lưu vào Second Brain.",
+      "Trả về ĐÚNG 1 JSON hợp lệ (không bọc markdown):",
+      `{"title":"Tiêu đề ngắn gọn, súc tích tiếng Việt","category":"${fallbackCat}","summary":"1. Nội dung chính & lời thoại cốt lõi\\n...\\n2. Các luận điểm / bài học / chi tiết quan trọng\\n...\\n3. Gợi ý áp dụng / Action items\\n...","tags":["tu_khoa_1","tu_khoa_2","tu_khoa_3"]}`,
+      "Quy tắc: Viết chi tiết, trung thực với nội dung nghe/xem được trong video/tệp, không bịa đặt."
+    ]
+      .filter(Boolean)
+      .join("\n");
+
+    const parts = [
+      {
+        file_data: {
+          mime_type: activeMime,
+          file_uri: activeUri
+        }
+      },
+      { text: promptText }
+    ];
+
+    const res = await callGeminiJson(parts, env.GEMINI_API_KEY, fallbackCat);
+    if (!res.ok) return res;
+
+    return {
+      ok: true,
+      data: {
+        title: res.data.title || titleHint || displayName || "Video / Tài liệu đã phân tích",
+        category: res.data.category || fallbackCat,
+        summary: res.data.summary,
+        tags: res.data.tags.length ? res.data.tags : [fallbackCat],
+        provider: res.provider,
+        videoAnalyzed: isVideoOrAudio
+      }
+    };
+  } finally {
+    if (fileName && env?.GEMINI_API_KEY) {
+      scheduleBackground(ctx, deleteGeminiFile(fileName, env.GEMINI_API_KEY));
+    }
+  }
+}
+
+export async function analyzeUrlWithAI(rawUrl, userNote = "", capturedText = "", env = {}, ctx = null) {
+  const basic = await fetchBasicMetadata(rawUrl, env);
   const category = detectSourceCategory(rawUrl);
   const vid = extractYouTubeId(rawUrl);
   const canonicalYtUrl = vid ? `https://www.youtube.com/watch?v=${vid}` : rawUrl;
+
+  // 1) If we resolved a direct public video/audio stream (Facebook / TikTok / Custom Fetcher),
+  //    stream it straight into Gemini File API so AI watches & listens to the full video!
+  if ((category === "facebook" || category === "tiktok") && basic?.videoUrl && env?.GEMINI_API_KEY) {
+    const uploaded = await uploadRemoteVideoToGemini({
+      videoUrl: basic.videoUrl,
+      mimeType: basic.videoMimeType || "video/mp4",
+      displayName: `${category}_video.mp4`,
+      apiKey: env.GEMINI_API_KEY
+    });
+
+    if (uploaded.ok && uploaded.file?.uri) {
+      const watched = await analyzeGeminiFileWithAI(
+        {
+          fileUri: uploaded.file.uri,
+          fileName: uploaded.file.name,
+          mimeType: uploaded.file.mimeType || basic.videoMimeType || "video/mp4",
+          sourceUrl: rawUrl,
+          category,
+          titleHint: basic.title || "",
+          captionHint: [basic.description, capturedText].filter(Boolean).join("\n\n"),
+          userNote
+        },
+        env,
+        ctx
+      );
+
+      if (watched.ok && watched.data?.summary) {
+        return {
+          title: watched.data.title || basic.title || "",
+          category,
+          summary: watched.data.summary,
+          tags: watched.data.tags.length ? watched.data.tags : [category, "video"],
+          provider: watched.data.provider || GEMINI_MODEL,
+          videoAnalyzed: true
+        };
+      }
+    }
+  }
+
+  // 2) If Facebook/TikTok blocked access (private Group / login wall) and there is no caption/note to save,
+  //    surface a clear actionable message instead of saving an empty/useless record.
+  if (basic?.isPrivateBlocked && !capturedText && !userNote) {
+    return {
+      blocked: true,
+      blockReason:
+        category === "facebook"
+          ? "Video/bài viết Facebook này đang ở chế độ riêng tư (Nhóm kín / Bạn bè) hoặc bị Facebook chặn tự tải. Bạn hãy tải video về máy rồi bấm '📎 Ảnh / Audio / Video / PDF' (hỗ trợ tới 200MB) để AI xem và tóm tắt trọn vẹn nhé!"
+          : "Video TikTok này đang ở chế độ riêng tư hoặc bị chặn tự tải. Bạn hãy tải video về máy rồi đính kèm trực tiếp (hỗ trợ tới 200MB) để AI phân tích giúp nhé!"
+    };
+  }
+
+  const videoNote =
+    (category === "facebook" || category === "tiktok") && !basic?.videoUrl
+      ? basic?.videoTooLarge
+        ? "Video lớn hơn mức tự tải (60MB) — AI đã tóm tắt từ mô tả công khai. Bạn có thể tải video về máy và đính kèm (hỗ trợ tới 200MB) để AI xem trọn vẹn."
+        : "Đã tóm tắt từ tiêu đề/mô tả công khai (không trích xuất được luồng video trực tiếp — nếu muốn AI xem và nghe trọn lời thoại, hãy tải video về rồi đính kèm)."
+      : "";
 
   const promptText = [
     `Đường dẫn nguồn: ${canonicalYtUrl}`,
@@ -143,7 +288,7 @@ export async function analyzeUrlWithAI(rawUrl, userNote = "", capturedText = "",
     .join("\n");
 
   if (env?.GEMINI_API_KEY) {
-    // YouTube direct video understanding via Gemini 2.5 Flash
+    // YouTube direct video understanding via Gemini
     if (vid) {
       const videoRes = await callGeminiJson(
         [{ file_data: { file_uri: canonicalYtUrl } }, { text: promptText }],
@@ -156,7 +301,8 @@ export async function analyzeUrlWithAI(rawUrl, userNote = "", capturedText = "",
           category: "youtube",
           summary: videoRes.data.summary,
           tags: videoRes.data.tags.length ? videoRes.data.tags : ["youtube", "video"],
-          provider: videoRes.provider
+          provider: videoRes.provider,
+          videoAnalyzed: true
         };
       }
     }
@@ -168,7 +314,8 @@ export async function analyzeUrlWithAI(rawUrl, userNote = "", capturedText = "",
         category: textRes.data.category || category,
         summary: textRes.data.summary,
         tags: textRes.data.tags.length ? textRes.data.tags : [category],
-        provider: textRes.provider
+        provider: textRes.provider,
+        videoNote
       };
     }
   }
@@ -181,7 +328,8 @@ export async function analyzeUrlWithAI(rawUrl, userNote = "", capturedText = "",
       category: cfRes.data.category || category,
       summary: cfRes.data.summary,
       tags: cfRes.data.tags.length ? cfRes.data.tags : [category],
-      provider: cfRes.provider
+      provider: cfRes.provider,
+      videoNote
     };
   }
 
@@ -190,7 +338,8 @@ export async function analyzeUrlWithAI(rawUrl, userNote = "", capturedText = "",
     category,
     summary: capturedText || basic?.articleText || basic?.snippet || "",
     tags: [category],
-    provider: "fallback"
+    provider: "fallback",
+    videoNote
   };
 }
 

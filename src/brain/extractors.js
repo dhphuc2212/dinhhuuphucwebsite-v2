@@ -1,3 +1,10 @@
+import { MAX_AUTO_FETCH_VIDEO_BYTES } from "./gemini-files.js";
+
+const MOBILE_SAFARI_UA =
+  "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1";
+const DESKTOP_CHROME_UA =
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+
 export function extractYouTubeId(rawUrl = "") {
   const m = String(rawUrl || "").match(
     /(?:youtube\.com\/(?:watch\?v=|shorts\/|embed\/|live\/)|youtu\.be\/)([a-zA-Z0-9_-]{6,})/i
@@ -17,6 +24,20 @@ export function detectSourceCategory(rawUrl = "", hasMedia = false) {
 
 export function decodeHtmlEntities(str = "") {
   return String(str || "")
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => {
+      try {
+        return String.fromCodePoint(parseInt(hex, 16));
+      } catch {
+        return "";
+      }
+    })
+    .replace(/&#(\d+);/g, (_, dec) => {
+      try {
+        return String.fromCodePoint(parseInt(dec, 10));
+      } catch {
+        return "";
+      }
+    })
     .replace(/&amp;/g, "&")
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
@@ -25,6 +46,17 @@ export function decodeHtmlEntities(str = "") {
     .replace(/&#x27;/g, "'")
     .replace(/&#x2F;/g, "/")
     .replace(/&nbsp;/g, " ");
+}
+
+function unescapeJsonUrl(raw = "") {
+  return decodeHtmlEntities(
+    String(raw || "")
+      .replace(/\\u0026/gi, "&")
+      .replace(/\\u003d/gi, "=")
+      .replace(/\\u0025/gi, "%")
+      .replace(/\\\//g, "/")
+      .trim()
+  );
 }
 
 function extractReadableTextFromHtml(html = "") {
@@ -52,6 +84,305 @@ function extractReadableTextFromHtml(html = "") {
   return lines.join("\n").slice(0, 15000);
 }
 
+function extractMetaTags(html = "") {
+  const ogTitle =
+    html.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']/i) ||
+    html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:title["']/i);
+  const titleMatch = html.match(/<title[^>]*>([^<]+)<\/title>/i);
+  const descMatch =
+    html.match(/<meta[^>]+property=["']og:description["'][^>]+content=["']([^"']+)["']/i) ||
+    html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:description["']/i) ||
+    html.match(/<meta[^>]+name=["']description["'][^>]+content=["']([^"']+)["']/i) ||
+    html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+name=["']description["']/i);
+  const ogVideo =
+    html.match(/<meta[^>]+property=["']og:video(?::secure_url|:url)?["'][^>]+content=["']([^"']+)["']/i) ||
+    html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:video(?::secure_url|:url)?["']/i);
+
+  const rawTitle = decodeHtmlEntities((ogTitle?.[1] || titleMatch?.[1] || "").trim()).replace(/\s+/g, " ");
+  const rawDesc = decodeHtmlEntities((descMatch?.[1] || "").trim()).replace(/\s+/g, " ");
+  const rawVideo = ogVideo?.[1] ? unescapeJsonUrl(ogVideo[1]) : "";
+
+  return {
+    title: rawTitle,
+    description: rawDesc,
+    ogVideo: rawVideo
+  };
+}
+
+function isFacebookGenericLoginTitle(title = "") {
+  const t = String(title || "").trim().toLowerCase();
+  return (
+    !t ||
+    t === "facebook" ||
+    t === "log in or sign up" ||
+    t === "log into facebook" ||
+    t === "đăng nhập hoặc đăng ký" ||
+    t === "đăng nhập facebook" ||
+    /^log in to facebook/i.test(t) ||
+    /^error\b/i.test(t)
+  );
+}
+
+async function probePlayableVideoUrl(candidateUrl, extraHeaders = {}) {
+  if (!candidateUrl || !/^https?:\/\//i.test(candidateUrl)) return null;
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5500);
+    const res = await fetch(candidateUrl, {
+      method: "HEAD",
+      redirect: "follow",
+      signal: controller.signal,
+      headers: {
+        "User-Agent": MOBILE_SAFARI_UA,
+        Accept: "*/*",
+        ...extraHeaders
+      }
+    });
+    clearTimeout(timer);
+    if (!res.ok) return null;
+
+    const mime = (res.headers.get("content-type") || "video/mp4").split(";")[0].trim().toLowerCase();
+    const size = Number(res.headers.get("content-length") || "0") || 0;
+    if (!/^(video|audio)\//i.test(mime) && mime !== "application/octet-stream") {
+      return null;
+    }
+    return {
+      url: res.url || candidateUrl,
+      mimeType: mime === "application/octet-stream" ? "video/mp4" : mime,
+      sizeBytes: size,
+      tooLarge: size > MAX_AUTO_FETCH_VIDEO_BYTES
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Optional external video fetcher hook (e.g., user's own yt-dlp VPS or Cloudflare Tunnel service).
+ * Configure env.VIDEO_FETCHER_URL (and optionally env.VIDEO_FETCHER_TOKEN) in Cloudflare Worker settings.
+ * Expected JSON response: { ok, videoUrl, audioUrl, mimeType, title, description, author }
+ */
+async function fetchFromCustomVideoFetcher(rawUrl, env = {}) {
+  const endpoint = String(env?.VIDEO_FETCHER_URL || "").trim();
+  if (!endpoint || !/^https?:\/\//i.test(endpoint)) return null;
+
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 12000);
+    const target = endpoint.includes("?")
+      ? `${endpoint}&url=${encodeURIComponent(rawUrl)}`
+      : `${endpoint}?url=${encodeURIComponent(rawUrl)}`;
+    const headers = { Accept: "application/json" };
+    if (env?.VIDEO_FETCHER_TOKEN) {
+      headers.Authorization = `Bearer ${env.VIDEO_FETCHER_TOKEN}`;
+    }
+    const res = await fetch(target, { headers, signal: controller.signal });
+    clearTimeout(timer);
+    if (!res.ok) return null;
+
+    const data = await res.json();
+    const mediaUrl = data?.audioUrl || data?.videoUrl || "";
+    if (!mediaUrl && !data?.title && !data?.description) return null;
+    return {
+      title: String(data?.title || "").trim(),
+      author: String(data?.author || "").trim(),
+      description: String(data?.description || "").trim(),
+      snippet: String(data?.description || data?.title || "").trim(),
+      videoUrl: String(mediaUrl || "").trim(),
+      videoMimeType: String(data?.mimeType || (data?.audioUrl ? "audio/mp4" : "video/mp4")).trim(),
+      videoSource: "custom_fetcher"
+    };
+  } catch {
+    return null;
+  }
+}
+
+function extractFacebookStreamCandidatesFromHtml(html = "") {
+  const candidates = [];
+  const seen = new Set();
+  const push = (raw) => {
+    const clean = unescapeJsonUrl(raw);
+    if (!clean || !/^https?:\/\//i.test(clean) || seen.has(clean)) return;
+    if (!/fbcdn\.net|\.mp4/i.test(clean)) return;
+    seen.add(clean);
+    candidates.push(clean);
+  };
+
+  // Prefer SD streams first (lighter, faster for AI, always includes muxed audio + video)
+  const orderedKeys = [
+    "browser_native_sd_url",
+    "playable_url",
+    "sd_src",
+    "sd_src_no_ratelimit",
+    "browser_native_hd_url",
+    "playable_url_quality_hd",
+    "hd_src",
+    "hd_src_no_ratelimit"
+  ];
+
+  for (const key of orderedKeys) {
+    const re = new RegExp(`"${key}"\\s*:\\s*"([^"]+)"`, "g");
+    let m;
+    while ((m = re.exec(html)) !== null) {
+      push(m[1]);
+      if (candidates.length >= 6) break;
+    }
+  }
+
+  return candidates;
+}
+
+export async function fetchFacebookMetadata(rawUrl, env = {}) {
+  // 1) Optional custom fetcher (yt-dlp / VPS / Tunnel) if user configured VIDEO_FETCHER_URL
+  const custom = await fetchFromCustomVideoFetcher(rawUrl, env);
+  if (custom?.videoUrl) {
+    const probed = await probePlayableVideoUrl(custom.videoUrl);
+    if (probed && !probed.tooLarge) {
+      return {
+        category: "facebook",
+        title: custom.title || "Video Facebook",
+        author: custom.author || "",
+        description: custom.description || "",
+        snippet: custom.snippet || custom.description || "",
+        articleText: custom.description || "",
+        videoUrl: probed.url,
+        videoMimeType: probed.mimeType || custom.videoMimeType,
+        videoSizeBytes: probed.sizeBytes,
+        videoSource: "custom_fetcher"
+      };
+    }
+  }
+
+  let bestTitle = "";
+  let bestDesc = "";
+  let finalUrl = rawUrl;
+  let videoUrl = "";
+  let videoMimeType = "video/mp4";
+  let videoSizeBytes = 0;
+  let videoSource = "";
+  let videoTooLarge = false;
+  let sawLoginWall = false;
+
+  const isLikelyVideoLink = /\/(reel|reels|watch|videos?|share\/[vr])\b|fb\.watch/i.test(rawUrl);
+
+  // 2) Lightweight Mobile Safari fetch (often returns ~8 KB HTML with direct og:video MP4 + title + desc!)
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 7000);
+    const mobRes = await fetch(rawUrl, {
+      redirect: "follow",
+      signal: controller.signal,
+      headers: {
+        "User-Agent": MOBILE_SAFARI_UA,
+        Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        "Accept-Language": "vi-VN,vi;q=0.9,en-US;q=0.8"
+      }
+    });
+    clearTimeout(timer);
+    if (mobRes.ok) {
+      finalUrl = mobRes.url || finalUrl;
+      if (/\/login(\.php|\b)/i.test(finalUrl)) sawLoginWall = true;
+      const html = (await mobRes.text()).slice(0, 350000);
+      const meta = extractMetaTags(html);
+
+      if (!isFacebookGenericLoginTitle(meta.title)) {
+        bestTitle = meta.title.replace(/\s*\|\s*Facebook\s*$/i, "").trim();
+      }
+      if (meta.description) bestDesc = meta.description;
+
+      const candidates = [];
+      if (meta.ogVideo) candidates.push(meta.ogVideo);
+      candidates.push(...extractFacebookStreamCandidatesFromHtml(html));
+
+      for (const cand of candidates.slice(0, 4)) {
+        const probed = await probePlayableVideoUrl(cand);
+        if (probed) {
+          if (probed.tooLarge) {
+            videoTooLarge = true;
+            continue;
+          }
+          videoUrl = probed.url;
+          videoMimeType = probed.mimeType;
+          videoSizeBytes = probed.sizeBytes;
+          videoSource = "facebook_mobile";
+          break;
+        }
+      }
+    }
+  } catch {}
+
+  // 3) Desktop Chrome navigation probe (needed when Mobile HTML lacked stream URL or redirected to /reel/ / /watch/)
+  if (!videoUrl) {
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 8000);
+      const deskRes = await fetch(rawUrl, {
+        redirect: "follow",
+        signal: controller.signal,
+        headers: {
+          "User-Agent": DESKTOP_CHROME_UA,
+          Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+          "Accept-Language": "vi-VN,vi;q=0.9,en-US;q=0.8",
+          "Sec-Fetch-Mode": "navigate",
+          "Sec-Fetch-Site": "none",
+          "Sec-Fetch-Dest": "document"
+        }
+      });
+      clearTimeout(timer);
+      if (deskRes.ok) {
+        finalUrl = deskRes.url || finalUrl;
+        if (/\/login(\.php|\b)/i.test(finalUrl)) sawLoginWall = true;
+        // Facebook desktop reel/watch pages embed video JSON later in the document (~600-900KB)
+        const html = (await deskRes.text()).slice(0, 1200000);
+        const meta = extractMetaTags(html);
+
+        if (!bestTitle && !isFacebookGenericLoginTitle(meta.title)) {
+          bestTitle = meta.title.replace(/\s*\|\s*Facebook\s*$/i, "").trim();
+        }
+        if (!bestDesc && meta.description) bestDesc = meta.description;
+
+        const candidates = extractFacebookStreamCandidatesFromHtml(html);
+        if (meta.ogVideo && !candidates.includes(meta.ogVideo)) {
+          candidates.unshift(meta.ogVideo);
+        }
+
+        for (const cand of candidates.slice(0, 4)) {
+          const probed = await probePlayableVideoUrl(cand);
+          if (probed) {
+            if (probed.tooLarge) {
+              videoTooLarge = true;
+              continue;
+            }
+            videoUrl = probed.url;
+            videoMimeType = probed.mimeType;
+            videoSizeBytes = probed.sizeBytes;
+            videoSource = "facebook_desktop";
+            break;
+          }
+        }
+      }
+    } catch {}
+  }
+
+  const isPrivateBlocked = !videoUrl && !bestTitle && !bestDesc && (sawLoginWall || isLikelyVideoLink);
+
+  return {
+    category: "facebook",
+    finalUrl,
+    title: bestTitle,
+    description: bestDesc,
+    snippet: bestDesc || bestTitle,
+    articleText: bestDesc,
+    videoUrl,
+    videoMimeType,
+    videoSizeBytes,
+    videoSource,
+    videoTooLarge,
+    isLikelyVideoLink,
+    isPrivateBlocked
+  };
+}
+
 export async function fetchYouTubeTranscriptAndDesc(videoId) {
   const watchUrl = `https://www.youtube.com/watch?v=${videoId}`;
   let title = "";
@@ -70,8 +401,7 @@ export async function fetchYouTubeTranscriptAndDesc(videoId) {
   try {
     const pageRes = await fetch(watchUrl, {
       headers: {
-        "User-Agent":
-          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+        "User-Agent": DESKTOP_CHROME_UA,
         "Accept-Language": "vi-VN,vi;q=0.9,en-US;q=0.8,en;q=0.7"
       }
     });
@@ -110,41 +440,119 @@ export async function fetchYouTubeTranscriptAndDesc(videoId) {
   return { title, description, transcript };
 }
 
-async function fetchTikTokMetadata(rawUrl) {
+export async function fetchTikTokMetadata(rawUrl, env = {}) {
+  // 1) Optional custom fetcher first if configured
+  const custom = await fetchFromCustomVideoFetcher(rawUrl, env);
+  if (custom?.videoUrl) {
+    const probed = await probePlayableVideoUrl(custom.videoUrl);
+    if (probed && !probed.tooLarge) {
+      return {
+        category: "tiktok",
+        title: custom.title || "Video TikTok",
+        author: custom.author || "",
+        description: custom.description || "",
+        snippet: custom.snippet || custom.description || "",
+        articleText: custom.description || "",
+        videoUrl: probed.url,
+        videoMimeType: probed.mimeType || custom.videoMimeType,
+        videoSizeBytes: probed.sizeBytes,
+        videoSource: "custom_fetcher"
+      };
+    }
+  }
+
+  let title = "";
+  let author = "";
+  let caption = "";
+  let videoUrl = "";
+  let videoMimeType = "video/mp4";
+  let videoSizeBytes = 0;
+  let videoSource = "";
+  let videoTooLarge = false;
+
+  // 2) Public TikWM API for direct no-watermark MP4 video + caption
   try {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 5000);
-    const oembedUrl = `https://www.tiktok.com/oembed?url=${encodeURIComponent(rawUrl)}`;
-    const res = await fetch(oembedUrl, {
+    const timer = setTimeout(() => controller.abort(), 7500);
+    const apiRes = await fetch(`https://www.tikwm.com/api/?url=${encodeURIComponent(rawUrl)}`, {
       signal: controller.signal,
-      headers: { "User-Agent": "Mozilla/5.0 (compatible; DHPSecondBrain/2.0)" }
+      headers: {
+        "User-Agent": DESKTOP_CHROME_UA,
+        Accept: "application/json"
+      }
     });
     clearTimeout(timer);
-    if (!res.ok) return null;
+    if (apiRes.ok) {
+      const json = await apiRes.json();
+      const d = json?.data;
+      if (d) {
+        caption = String(d.title || "").trim();
+        author = String(d.author?.nickname || d.author?.unique_id || "").trim();
+        const candidateVideo = d.play || d.wmplay || d.music || "";
+        if (candidateVideo && /^https?:\/\//i.test(candidateVideo)) {
+          const probed = await probePlayableVideoUrl(candidateVideo);
+          if (probed) {
+            if (probed.tooLarge) {
+              videoTooLarge = true;
+            } else {
+              videoUrl = probed.url;
+              videoMimeType = probed.mimeType;
+              videoSizeBytes = probed.sizeBytes;
+              videoSource = "tikwm";
+            }
+          }
+        }
+      }
+    }
+  } catch {}
 
-    const data = await res.json();
-    const caption = String(data?.title || "").trim();
-    const author = String(data?.author_name || "").trim();
-    const title = caption
-      ? caption.slice(0, 120)
-      : author
-      ? `Video TikTok của ${author}`
-      : "Video TikTok";
-    const snippetParts = [];
-    if (author) snippetParts.push(`Tác giả TikTok: ${author}`);
-    if (caption) snippetParts.push(`Caption / Mô tả video: ${caption}`);
-    return {
-      title,
-      author,
-      snippet: snippetParts.join("\n"),
-      articleText: caption
-    };
-  } catch {
-    return null;
+  // 3) TikTok oEmbed fallback for caption & author
+  if (!caption || !author) {
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 5000);
+      const oembedUrl = `https://www.tiktok.com/oembed?url=${encodeURIComponent(rawUrl)}`;
+      const res = await fetch(oembedUrl, {
+        signal: controller.signal,
+        headers: { "User-Agent": "Mozilla/5.0 (compatible; DHPSecondBrain/2.0)" }
+      });
+      clearTimeout(timer);
+      if (res.ok) {
+        const data = await res.json();
+        if (!caption) caption = String(data?.title || "").trim();
+        if (!author) author = String(data?.author_name || "").trim();
+      }
+    } catch {}
   }
+
+  title = caption
+    ? caption.slice(0, 120)
+    : author
+    ? `Video TikTok của ${author}`
+    : "";
+
+  const snippetParts = [];
+  if (author) snippetParts.push(`Tác giả TikTok: ${author}`);
+  if (caption) snippetParts.push(`Caption / Mô tả video: ${caption}`);
+
+  return {
+    category: "tiktok",
+    title,
+    author,
+    description: caption,
+    snippet: snippetParts.join("\n"),
+    articleText: caption,
+    videoUrl,
+    videoMimeType,
+    videoSizeBytes,
+    videoSource,
+    videoTooLarge,
+    isLikelyVideoLink: true,
+    isPrivateBlocked: !videoUrl && !caption && !author
+  };
 }
 
-export async function fetchBasicMetadata(rawUrl) {
+export async function fetchBasicMetadata(rawUrl, env = {}) {
   const category = detectSourceCategory(rawUrl);
 
   if (category === "youtube") {
@@ -165,8 +573,11 @@ export async function fetchBasicMetadata(rawUrl) {
   }
 
   if (category === "tiktok") {
-    const tk = await fetchTikTokMetadata(rawUrl);
-    if (tk) return { category: "tiktok", ...tk };
+    return await fetchTikTokMetadata(rawUrl, env);
+  }
+
+  if (category === "facebook") {
+    return await fetchFacebookMetadata(rawUrl, env);
   }
 
   try {
@@ -176,8 +587,7 @@ export async function fetchBasicMetadata(rawUrl) {
       signal: controller.signal,
       redirect: "follow",
       headers: {
-        "User-Agent":
-          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+        "User-Agent": DESKTOP_CHROME_UA,
         "Accept-Language": "vi-VN,vi;q=0.9,en-US;q=0.8,en;q=0.7"
       }
     });
@@ -185,24 +595,13 @@ export async function fetchBasicMetadata(rawUrl) {
     if (!res.ok) return { category, title: "", snippet: "", articleText: "" };
 
     const html = (await res.text()).slice(0, 180000);
-    const ogTitle =
-      html.match(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']/i) ||
-      html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:title["']/i);
-    const titleMatch = html.match(/<title[^>]*>([^<]+)<\/title>/i);
-    const descMatch =
-      html.match(/<meta[^>]+property=["']og:description["'][^>]+content=["']([^"']+)["']/i) ||
-      html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:description["']/i) ||
-      html.match(/<meta[^>]+name=["']description["'][^>]+content=["']([^"']+)["']/i) ||
-      html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+name=["']description["']/i);
-
-    const title = decodeHtmlEntities((ogTitle?.[1] || titleMatch?.[1] || "").trim()).replace(/\s+/g, " ");
-    const snippet = decodeHtmlEntities((descMatch?.[1] || "").trim()).replace(/\s+/g, " ");
+    const meta = extractMetaTags(html);
     const articleText = category === "article" ? extractReadableTextFromHtml(html) : "";
 
     return {
       category,
-      title,
-      snippet,
+      title: meta.title,
+      snippet: meta.description,
       articleText
     };
   } catch {

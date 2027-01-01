@@ -1,5 +1,6 @@
 window.SecondBrainManager = (function () {
-  const MAX_MEDIA_BYTES = 10 * 1024 * 1024; // ~10MB limit for Worker inline multimodal payload
+  const MAX_MEDIA_BYTES = 200 * 1024 * 1024; // 200MB via chunked resumable upload
+  const INLINE_MEDIA_LIMIT_BYTES = 4 * 1024 * 1024; // ≤4MB images/PDFs go inline; videos/audio & larger files stream in 4MB chunks
 
   let itemsCache = [];
   let sbHistory = [];
@@ -7,7 +8,7 @@ window.SecondBrainManager = (function () {
   let isSending = false;
   let isIngesting = false;
   let activeCategory = "all";
-  let pendingMedia = null; // { base64, mimeType, fileName, size }
+  let pendingMedia = null; // { file, mimeType, fileName, size, useChunked }
   let pendingCaptured = null; // { sourceUrl, title, category, capturedText }
   let authListenerBound = false;
 
@@ -51,6 +52,25 @@ window.SecondBrainManager = (function () {
     fb.textContent = msg;
   }
 
+  function setUploadProgress(visible, pct = 0, label = "") {
+    const wrap = document.getElementById("sbUploadProgressWrap");
+    const bar = document.getElementById("sbUploadProgressBar");
+    const pctEl = document.getElementById("sbUploadProgressPct");
+    const lblEl = document.getElementById("sbUploadProgressLabel");
+    if (!wrap) return;
+    if (!visible) {
+      wrap.classList.add("hidden");
+      if (bar) bar.style.width = "0%";
+      if (pctEl) pctEl.textContent = "0%";
+      return;
+    }
+    const safePct = Math.max(0, Math.min(100, Math.round(pct)));
+    wrap.classList.remove("hidden");
+    if (bar) bar.style.width = `${safePct}%`;
+    if (pctEl) pctEl.textContent = `${safePct}%`;
+    if (lblEl && label) lblEl.textContent = label;
+  }
+
   function setAccountStatusText(text) {
     const statusEl = document.getElementById("sbAccountStatus");
     if (statusEl) statusEl.textContent = text;
@@ -63,6 +83,38 @@ window.SecondBrainManager = (function () {
   function formatBytes(bytes = 0) {
     if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
     return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  }
+
+  function detectFileMime(file) {
+    const t = String(file?.type || "").toLowerCase().trim();
+    if (t) return t;
+    const name = String(file?.name || "").toLowerCase();
+    if (/\.(mp4|m4v)$/.test(name)) return "video/mp4";
+    if (/\.webm$/.test(name)) return "video/webm";
+    if (/\.mov$/.test(name)) return "video/quicktime";
+    if (/\.3gp$/.test(name)) return "video/3gpp";
+    if (/\.m4a$/.test(name)) return "audio/mp4";
+    if (/\.mp3$/.test(name)) return "audio/mpeg";
+    if (/\.wav$/.test(name)) return "audio/wav";
+    if (/\.ogg$/.test(name)) return "audio/ogg";
+    if (/\.aac$/.test(name)) return "audio/aac";
+    if (/\.pdf$/.test(name)) return "application/pdf";
+    if (/\.png$/.test(name)) return "image/png";
+    if (/\.(jpe?g)$/.test(name)) return "image/jpeg";
+    if (/\.webp$/.test(name)) return "image/webp";
+    return "";
+  }
+
+  function readFileAsBase64(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const dataUrl = String(reader.result || "");
+        resolve(dataUrl.includes(",") ? dataUrl.split(",")[1] : dataUrl);
+      };
+      reader.onerror = () => reject(new Error("Không đọc được tệp đính kèm."));
+      reader.readAsDataURL(file);
+    });
   }
 
   function renderMediaChip() {
@@ -95,30 +147,27 @@ window.SecondBrainManager = (function () {
 
   function attachMediaFile(file) {
     if (!file) return;
-    const allowed = /^(image\/(png|jpeg|webp)|audio\/|video\/(mp4|webm)|application\/pdf)$/i;
-    if (!allowed.test(file.type || "")) {
-      setFeedback(`Định dạng tệp chưa hỗ trợ (${file.type || file.name}). Hãy chọn Ảnh, Audio, Video MP4/WebM hoặc PDF.`, "error");
+    const mimeType = detectFileMime(file);
+    const allowed = /^(image\/(png|jpeg|webp)|audio\/|video\/(mp4|webm|quicktime|3gpp)|application\/pdf)$/i;
+    if (!allowed.test(mimeType)) {
+      setFeedback(`Định dạng tệp chưa hỗ trợ (${mimeType || file.name}). Hãy chọn Ảnh, Audio, Video (MP4/MOV/WebM) hoặc PDF.`, "error");
       return;
     }
     if (file.size > MAX_MEDIA_BYTES) {
-      setFeedback(`Tệp quá lớn (${formatBytes(file.size)}). Vui lòng chọn tệp ≤ 10MB để AI phân tích trực tiếp.`, "error");
+      setFeedback(`Tệp quá lớn (${formatBytes(file.size)}). Vui lòng chọn tệp ≤ 200MB.`, "error");
       return;
     }
 
-    const reader = new FileReader();
-    reader.onload = () => {
-      const dataUrl = String(reader.result || "");
-      const base64 = dataUrl.includes(",") ? dataUrl.split(",")[1] : dataUrl;
-      pendingMedia = {
-        base64,
-        mimeType: file.type,
-        fileName: file.name || `capture_${Date.now()}.${(file.type.split("/")[1] || "bin").replace("jpeg", "jpg")}`,
-        size: file.size
-      };
-      renderMediaChip();
-      setFeedback(`Đã đính kèm ${pendingMedia.fileName} — bấm "Phân tích & Lưu" để AI xử lý.`, "info");
+    const useChunked = /^(video|audio)\//i.test(mimeType) || file.size > INLINE_MEDIA_LIMIT_BYTES;
+    pendingMedia = {
+      file,
+      mimeType,
+      fileName: file.name || `capture_${Date.now()}.${(mimeType.split("/")[1] || "bin").replace("jpeg", "jpg")}`,
+      size: file.size,
+      useChunked
     };
-    reader.readAsDataURL(file);
+    renderMediaChip();
+    setFeedback(`Đã đính kèm ${pendingMedia.fileName} (${formatBytes(pendingMedia.size)}) — bấm "Phân tích & Lưu" để AI xử lý.`, "info");
   }
 
   async function fetchBrainList() {
@@ -278,34 +327,73 @@ window.SecondBrainManager = (function () {
 
     isIngesting = true;
     const oldBtnText = btn ? btn.textContent : "⚡ Phân tích & Lưu";
+    const urlMatch = rawText.match(/https?:\/\/[^\s)]+/i);
+    const detectedUrl = pendingCaptured?.sourceUrl || (urlMatch ? urlMatch[0] : "");
+    const isSocialVideoUrl = /(facebook\.com|fb\.watch|tiktok\.com|vt\.tiktok\.com|vm\.tiktok\.com|youtube\.com|youtu\.be)/i.test(
+      detectedUrl
+    );
+
     if (btn) {
       btn.disabled = true;
-      btn.textContent = "Đang phân tích & lưu...";
+      btn.textContent = pendingMedia?.useChunked ? "Đang tải tệp..." : "Đang phân tích & lưu...";
     }
     setFeedback(
       pendingMedia
-        ? "AI đang đọc/nghe tệp đính kèm và lưu vào bộ nhớ..."
+        ? pendingMedia.useChunked
+          ? `Đang tải ${pendingMedia.fileName} (${formatBytes(pendingMedia.size)}) lên hệ thống...`
+          : "AI đang đọc/nghe tệp đính kèm và lưu vào bộ nhớ..."
+        : isSocialVideoUrl
+        ? "Đang tự tải video & cho AI xem/nghe phân tích (có thể mất 10–25 giây)..."
         : "AI đang phân tích nội dung và lưu lại...",
       "info"
     );
 
     try {
-      const urlMatch = rawText.match(/https?:\/\/[^\s)]+/i);
+      let inlineMedia = null;
+      let geminiFile = null;
+
+      if (pendingMedia) {
+        if (pendingMedia.useChunked) {
+          setUploadProgress(true, 1, `Đang tải ${pendingMedia.fileName}...`);
+          const upRes = await window.SecondBrainApi.uploadLargeMedia(pendingMedia.file, (pct) => {
+            setUploadProgress(true, pct, `Đang tải ${pendingMedia.fileName}...`);
+            if (btn) btn.textContent = `Đang tải ${pct}%...`;
+          });
+
+          if (!upRes || !upRes.ok) {
+            if (upRes?.authenticated === false) {
+              isAuthenticated = false;
+              setAccountStatusText("Chưa đăng nhập Google");
+              renderList("");
+            }
+            setFeedback(upRes?.error || "Không thể tải tệp lên lúc này.", "error");
+            return;
+          }
+
+          geminiFile = upRes.file;
+          setUploadProgress(true, 100, "Tải xong — AI đang xem/nghe và tóm tắt...");
+          if (btn) btn.textContent = "AI đang phân tích...";
+          setFeedback("Đã tải tệp xong — AI đang xem/nghe và tóm tắt nội dung...", "info");
+        } else {
+          const base64 = await readFileAsBase64(pendingMedia.file);
+          inlineMedia = {
+            base64,
+            mimeType: pendingMedia.mimeType,
+            fileName: pendingMedia.fileName
+          };
+        }
+      }
+
       const payload = {
         title: pendingCaptured?.title || "",
-        sourceUrl: pendingCaptured?.sourceUrl || (urlMatch ? urlMatch[0] : ""),
+        sourceUrl: detectedUrl,
         category: pendingCaptured?.category || "",
         capturedText: pendingCaptured?.capturedText || "",
         sourceType: pendingMedia ? "ai_media" : pendingCaptured ? "bookmarklet" : undefined,
         summary: rawText,
         tags: [],
-        media: pendingMedia
-          ? {
-              base64: pendingMedia.base64,
-              mimeType: pendingMedia.mimeType,
-              fileName: pendingMedia.fileName
-            }
-          : null
+        media: inlineMedia,
+        geminiFile
       };
 
       const data = await window.SecondBrainApi.ingestItem(payload);
@@ -322,7 +410,13 @@ window.SecondBrainManager = (function () {
 
         await fetchBrainList();
         renderList(document.getElementById("dhpBrainSearchInput")?.value || "");
-        setFeedback(`🧠 Đã phân tích & lưu: ${data.item.title}`, "success");
+
+        const successMsg = data.videoAnalyzed
+          ? `🎬 AI đã xem/nghe trọn video & lưu: ${data.item.title}`
+          : data.videoNote
+          ? `🧠 Đã lưu: ${data.item.title} (${data.videoNote})`
+          : `🧠 Đã phân tích & lưu: ${data.item.title}`;
+        setFeedback(successMsg, "success");
         return;
       }
 
@@ -340,6 +434,7 @@ window.SecondBrainManager = (function () {
       setFeedback("Lỗi kết nối khi nạp thông tin. Vui lòng thử lại.", "error");
     } finally {
       isIngesting = false;
+      setUploadProgress(false);
       if (btn) {
         btn.disabled = false;
         btn.textContent = oldBtnText || "⚡ Phân tích & Lưu";
