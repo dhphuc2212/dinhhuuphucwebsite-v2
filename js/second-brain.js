@@ -9,6 +9,7 @@ window.SecondBrainManager = (function () {
   let activeCategory = "all";
   let pendingMedia = null; // { base64, mimeType, fileName, size }
   let pendingCaptured = null; // { sourceUrl, title, category, capturedText }
+  let authListenerBound = false;
 
   const esc = (s) =>
     window.DhpUtils?.escapeHtml
@@ -532,8 +533,19 @@ window.SecondBrainManager = (function () {
     window.SecondBrainBookmarklet?.bindBookmarkletUI?.(setFeedback);
   }
 
+  function bindAuthSync() {
+    if (authListenerBound) return;
+    authListenerBound = true;
+    window.addEventListener("dhp:auth-updated", async () => {
+      if (!document.getElementById("sbAccountStatus")) return;
+      await fetchBrainList();
+      renderList(document.getElementById("dhpBrainSearchInput")?.value || "");
+    });
+  }
+
   async function initTab() {
     activeCategory = "all";
+    bindAuthSync();
     bindControls();
     renderMediaChip();
     await fetchBrainList();
@@ -541,5 +553,5 @@ window.SecondBrainManager = (function () {
     await processPendingBookmarkletCapture();
   }
 
-  return { initTab, fetchBrainList, runHealthCheck };
+  return { initTab, fetchBrainList };
 })();
