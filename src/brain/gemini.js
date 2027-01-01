@@ -218,6 +218,7 @@ export async function analyzeUrlWithAI(rawUrl, userNote = "", capturedText = "",
       videoUrl: basic.videoUrl,
       mimeType: basic.videoMimeType || "video/mp4",
       displayName: `${category}_video.mp4`,
+      headers: basic.videoHeaders || {},
       apiKey: env.GEMINI_API_KEY
     });
 

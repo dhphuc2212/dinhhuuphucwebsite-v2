@@ -125,27 +125,60 @@ function isFacebookGenericLoginTitle(title = "") {
 
 async function probePlayableVideoUrl(candidateUrl, extraHeaders = {}) {
   if (!candidateUrl || !/^https?:\/\//i.test(candidateUrl)) return null;
+  const baseHeaders = {
+    "User-Agent": MOBILE_SAFARI_UA,
+    Accept: "*/*",
+    ...extraHeaders
+  };
+
+  // Try HEAD first (fast on Facebook CDN & standard servers)
   try {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 5500);
+    const timer = setTimeout(() => controller.abort(), 4500);
     const res = await fetch(candidateUrl, {
       method: "HEAD",
       redirect: "follow",
       signal: controller.signal,
-      headers: {
-        "User-Agent": MOBILE_SAFARI_UA,
-        Accept: "*/*",
-        ...extraHeaders
-      }
+      headers: baseHeaders
     });
     clearTimeout(timer);
-    if (!res.ok) return null;
+    if (res.ok) {
+      const mime = (res.headers.get("content-type") || "video/mp4").split(";")[0].trim().toLowerCase();
+      const size = Number(res.headers.get("content-length") || "0") || 0;
+      if (/^(video|audio)\//i.test(mime) || mime === "application/octet-stream") {
+        return {
+          url: res.url || candidateUrl,
+          mimeType: mime === "application/octet-stream" ? "video/mp4" : mime,
+          sizeBytes: size,
+          tooLarge: size > MAX_AUTO_FETCH_VIDEO_BYTES
+        };
+      }
+    }
+  } catch {}
+
+  // Fallback to tiny Range GET (required by TikTok CDN which rejects HEAD)
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5500);
+    const res = await fetch(candidateUrl, {
+      method: "GET",
+      redirect: "follow",
+      signal: controller.signal,
+      headers: { ...baseHeaders, Range: "bytes=0-1023" }
+    });
+    clearTimeout(timer);
+    try { await res.body?.cancel?.(); } catch {}
+    if (!res.ok && res.status !== 206) return null;
 
     const mime = (res.headers.get("content-type") || "video/mp4").split(";")[0].trim().toLowerCase();
-    const size = Number(res.headers.get("content-length") || "0") || 0;
     if (!/^(video|audio)\//i.test(mime) && mime !== "application/octet-stream") {
       return null;
     }
+    const rangeHdr = res.headers.get("content-range") || "";
+    const rangeTotalMatch = rangeHdr.match(/\/(\d+)$/);
+    const size = rangeTotalMatch
+      ? Number(rangeTotalMatch[1]) || 0
+      : Number(res.headers.get("content-length") || "0") || 0;
     return {
       url: res.url || candidateUrl,
       mimeType: mime === "application/octet-stream" ? "video/mp4" : mime,
@@ -464,57 +497,139 @@ export async function fetchTikTokMetadata(rawUrl, env = {}) {
   let title = "";
   let author = "";
   let caption = "";
+  let finalUrl = rawUrl;
   let videoUrl = "";
   let videoMimeType = "video/mp4";
   let videoSizeBytes = 0;
   let videoSource = "";
+  let videoHeaders = {};
   let videoTooLarge = false;
 
-  // 2) Public TikWM API for direct no-watermark MP4 video + caption
+  // 2) Direct TikTok watch page (__UNIVERSAL_DATA_FOR_REHYDRATION__ + session cookie for TikTok CDN)
   try {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 7500);
-    const apiRes = await fetch(`https://www.tikwm.com/api/?url=${encodeURIComponent(rawUrl)}`, {
+    const timer = setTimeout(() => controller.abort(), 8000);
+    const pageRes = await fetch(rawUrl, {
+      redirect: "follow",
       signal: controller.signal,
       headers: {
         "User-Agent": DESKTOP_CHROME_UA,
-        Accept: "application/json"
+        Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        "Accept-Language": "vi-VN,vi;q=0.9,en-US;q=0.8"
       }
     });
     clearTimeout(timer);
-    if (apiRes.ok) {
-      const json = await apiRes.json();
-      const d = json?.data;
-      if (d) {
-        caption = String(d.title || "").trim();
-        author = String(d.author?.nickname || d.author?.unique_id || "").trim();
-        const candidateVideo = d.play || d.wmplay || d.music || "";
-        if (candidateVideo && /^https?:\/\//i.test(candidateVideo)) {
-          const probed = await probePlayableVideoUrl(candidateVideo);
-          if (probed) {
-            if (probed.tooLarge) {
-              videoTooLarge = true;
-            } else {
-              videoUrl = probed.url;
-              videoMimeType = probed.mimeType;
-              videoSizeBytes = probed.sizeBytes;
-              videoSource = "tikwm";
+    if (pageRes.ok) {
+      finalUrl = pageRes.url || finalUrl;
+      const setCookies =
+        typeof pageRes.headers.getSetCookie === "function"
+          ? pageRes.headers.getSetCookie()
+          : (pageRes.headers.get("set-cookie") || "").split(/,(?=[^;]+=[^;]+)/);
+      const cookieHeader = setCookies
+        .map((c) => String(c || "").split(";")[0].trim())
+        .filter(Boolean)
+        .join("; ");
+
+      const html = (await pageRes.text()).slice(0, 750000);
+      const m = html.match(/<script id="__UNIVERSAL_DATA_FOR_REHYDRATION__"[^>]*>([\s\S]*?)<\/script>/);
+      if (m) {
+        try {
+          const parsed = JSON.parse(m[1]);
+          const item =
+            parsed?.__DEFAULT_SCOPE__?.["webapp.video-detail"]?.itemInfo?.itemStruct ||
+            parsed?.__DEFAULT_SCOPE__?.["webapp.reflow.video.detail"]?.itemInfo?.itemStruct;
+          if (item) {
+            if (!caption && item.desc) caption = String(item.desc).trim();
+            if (!author && (item.author?.nickname || item.author?.uniqueId)) {
+              author = String(item.author.nickname || item.author.uniqueId).trim();
+            }
+            const streamCandidates = [
+              item.video?.playAddr,
+              item.video?.downloadAddr,
+              ...(Array.isArray(item.video?.bitrateInfo)
+                ? item.video.bitrateInfo.flatMap((b) => b?.PlayAddr?.UrlList || [])
+                : [])
+            ].filter((u) => typeof u === "string" && /^https?:\/\//i.test(u));
+
+            const tkHeaders = {
+              "User-Agent": DESKTOP_CHROME_UA,
+              Referer: "https://www.tiktok.com/",
+              ...(cookieHeader ? { Cookie: cookieHeader } : {})
+            };
+
+            for (const cand of streamCandidates.slice(0, 3)) {
+              const probed = await probePlayableVideoUrl(cand, tkHeaders);
+              if (probed) {
+                if (probed.tooLarge) {
+                  videoTooLarge = true;
+                  continue;
+                }
+                videoUrl = probed.url;
+                videoMimeType = probed.mimeType;
+                videoSizeBytes = probed.sizeBytes;
+                videoSource = "tiktok_direct";
+                videoHeaders = tkHeaders;
+                break;
+              }
             }
           }
-        }
+        } catch {}
       }
     }
   } catch {}
 
-  // 3) TikTok oEmbed fallback for caption & author
+  // 3) Public TikWM API fallback (POST form-encoded for direct no-watermark MP4 video + caption)
+  if (!videoUrl) {
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 7500);
+      const apiRes = await fetch("https://www.tikwm.com/api/", {
+        method: "POST",
+        signal: controller.signal,
+        headers: {
+          "User-Agent": DESKTOP_CHROME_UA,
+          Accept: "application/json",
+          "Content-Type": "application/x-www-form-urlencoded"
+        },
+        body: `url=${encodeURIComponent(finalUrl || rawUrl)}`
+      });
+      clearTimeout(timer);
+      if (apiRes.ok) {
+        const json = await apiRes.json();
+        const d = json?.data;
+        if (d) {
+          if (!caption && d.title) caption = String(d.title).trim();
+          if (!author && (d.author?.nickname || d.author?.unique_id)) {
+            author = String(d.author.nickname || d.author.unique_id).trim();
+          }
+          const candidateVideo = d.play || d.wmplay || d.music || "";
+          if (candidateVideo && /^https?:\/\//i.test(candidateVideo)) {
+            const probed = await probePlayableVideoUrl(candidateVideo);
+            if (probed) {
+              if (probed.tooLarge) {
+                videoTooLarge = true;
+              } else {
+                videoUrl = probed.url;
+                videoMimeType = probed.mimeType;
+                videoSizeBytes = probed.sizeBytes;
+                videoSource = "tikwm";
+              }
+            }
+          }
+        }
+      }
+    } catch {}
+  }
+
+  // 4) TikTok oEmbed fallback for caption & author
   if (!caption || !author) {
     try {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 5000);
-      const oembedUrl = `https://www.tiktok.com/oembed?url=${encodeURIComponent(rawUrl)}`;
+      const oembedUrl = `https://www.tiktok.com/oembed?url=${encodeURIComponent(finalUrl || rawUrl)}`;
       const res = await fetch(oembedUrl, {
         signal: controller.signal,
-        headers: { "User-Agent": "Mozilla/5.0 (compatible; DHPSecondBrain/2.0)" }
+        headers: { "User-Agent": DESKTOP_CHROME_UA, Accept: "application/json" }
       });
       clearTimeout(timer);
       if (res.ok) {
@@ -537,6 +652,7 @@ export async function fetchTikTokMetadata(rawUrl, env = {}) {
 
   return {
     category: "tiktok",
+    finalUrl,
     title,
     author,
     description: caption,
@@ -546,6 +662,7 @@ export async function fetchTikTokMetadata(rawUrl, env = {}) {
     videoMimeType,
     videoSizeBytes,
     videoSource,
+    videoHeaders,
     videoTooLarge,
     isLikelyVideoLink: true,
     isPrivateBlocked: !videoUrl && !caption && !author
