@@ -289,10 +289,24 @@ export async function analyzeUrlWithAI(rawUrl, userNote = "", capturedText = "",
     .join("\n");
 
   if (env?.GEMINI_API_KEY) {
-    // YouTube direct video understanding via Gemini
+    // YouTube direct native video + audio understanding via Gemini (no server download needed)
     if (vid) {
+      const ytVideoPrompt = [
+        `Đường dẫn YouTube: ${canonicalYtUrl}`,
+        basic?.title ? `Tiêu đề video: ${basic.title}` : "",
+        basic?.author ? `Kênh YouTube: ${basic.author}` : "",
+        basic?.description ? `Mô tả gốc: ${basic.description.slice(0, 1500)}` : "",
+        userNote ? `Ghi chú từ người dùng: ${userNote}` : "",
+        "Hãy XEM kỹ hình ảnh và NGHE trọn vẹn lời thoại/thuyết minh trong video YouTube đính kèm này để tóm tắt đầy đủ nội dung cốt lõi, các mốc/ý chính và bài học rút ra cho Second Brain.",
+        "Trả về ĐÚNG 1 JSON hợp lệ (không bọc markdown):",
+        `{"title":"Tiêu đề ngắn gọn, súc tích tiếng Việt","category":"youtube","summary":"1. Chủ đề & tổng quan video\\n...\\n2. Các nội dung, diễn biến / luận điểm chính theo trình tự\\n...\\n3. Bài học rút ra & Gợi ý áp dụng\\n...","tags":["youtube","tu_khoa_2","tu_khoa_3"]}`,
+        "Quy tắc: Tóm tắt chi tiết từ nội dung thực tế trong video, không bịa đặt."
+      ]
+        .filter(Boolean)
+        .join("\n");
+
       const videoRes = await callGeminiJson(
-        [{ file_data: { file_uri: canonicalYtUrl } }, { text: promptText }],
+        [{ file_data: { file_uri: canonicalYtUrl, mime_type: "video/mp4" } }, { text: ytVideoPrompt }],
         env.GEMINI_API_KEY,
         "youtube"
       );

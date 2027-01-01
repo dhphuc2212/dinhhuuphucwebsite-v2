@@ -419,6 +419,7 @@ export async function fetchFacebookMetadata(rawUrl, env = {}) {
 export async function fetchYouTubeTranscriptAndDesc(videoId) {
   const watchUrl = `https://www.youtube.com/watch?v=${videoId}`;
   let title = "";
+  let author = "";
   let description = "";
   let transcript = "";
 
@@ -428,6 +429,7 @@ export async function fetchYouTubeTranscriptAndDesc(videoId) {
     if (oRes.ok) {
       const oData = await oRes.json();
       title = oData.title || "";
+      author = oData.author_name || "";
     }
   } catch {}
 
@@ -470,7 +472,7 @@ export async function fetchYouTubeTranscriptAndDesc(videoId) {
     }
   } catch {}
 
-  return { title, description, transcript };
+  return { title, author, description, transcript };
 }
 
 export async function fetchTikTokMetadata(rawUrl, env = {}) {
@@ -677,14 +679,19 @@ export async function fetchBasicMetadata(rawUrl, env = {}) {
     if (vid) {
       const ytData = await fetchYouTubeTranscriptAndDesc(vid);
       const snippetParts = [];
+      if (ytData.author) snippetParts.push(`Kênh YouTube: ${ytData.author}`);
       if (ytData.description) snippetParts.push(`Mô tả: ${ytData.description.slice(0, 1200)}`);
       if (ytData.transcript) snippetParts.push(`Nội dung lời thoại (Transcript): ${ytData.transcript}`);
       return {
         category: "youtube",
+        finalUrl: `https://www.youtube.com/watch?v=${vid}`,
         title: ytData.title || `Video YouTube (${vid})`,
+        author: ytData.author || "",
         snippet: snippetParts.join("\n\n") || "Video YouTube",
         transcript: ytData.transcript,
-        description: ytData.description
+        description: ytData.description,
+        videoSource: "youtube_native_ai",
+        nativeAiVideo: true
       };
     }
   }

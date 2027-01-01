@@ -145,9 +145,11 @@ export async function handleSecondBrainRoutes(pathname, request, env, ctx) {
           probe: {
             category: meta?.category || "",
             title: meta?.title || "",
+            author: meta?.author || "",
             descriptionPreview: String(meta?.description || meta?.snippet || "").slice(0, 220),
             finalUrl: meta?.finalUrl || probeUrl,
             hasVideoStream: Boolean(meta?.videoUrl),
+            nativeAiVideo: Boolean(meta?.nativeAiVideo),
             videoSizeBytes: meta?.videoSizeBytes || 0,
             videoMimeType: meta?.videoMimeType || "",
             videoSource: meta?.videoSource || "",
