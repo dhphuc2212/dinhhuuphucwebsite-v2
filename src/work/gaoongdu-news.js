@@ -1,8 +1,10 @@
 import { corsPreflight, jsonRes } from "../shared/http.js";
+import { resolveUserEmail } from "../shared/session.js";
 import { decodeHtmlEntities } from "../brain/extractors.js";
 
 const NEWS_CACHE_KEY = "gaoongdu_news_cache_v1";
 const NEWS_CACHE_TTL_SEC = 1200; // 20 minutes auto-refresh
+const NEWS_ADMIN_EMAIL = "dhphuc2212@gmail.com";
 
 export const GAOONGDU_CATEGORIES = [
   { key: "news", label: "Tin tức", feedUrl: "https://gaoongdu.vn/blogs/news.atom" },
@@ -178,7 +180,11 @@ export async function handleWorkNewsRoutes(pathname, request, env) {
   if (request.method !== "GET") return jsonRes({ error: "Method Not Allowed" }, 405);
 
   const reqUrl = new URL(request.url);
-  const forceRefresh = reqUrl.searchParams.get("refresh") === "1";
+  let forceRefresh = false;
+  if (reqUrl.searchParams.get("refresh") === "1") {
+    const email = String((await resolveUserEmail(request, env)) || "").trim().toLowerCase();
+    forceRefresh = email === NEWS_ADMIN_EMAIL;
+  }
 
   if (!forceRefresh && env?.AUTH_SESSIONS) {
     try {

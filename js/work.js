@@ -181,7 +181,14 @@ function initGaoOngDuNews(esc) {
 
     try {
       const url = forceRefresh ? "/api/work/gaoongdu-news?refresh=1" : "/api/work/gaoongdu-news";
-      const res = await fetch(url, { cache: forceRefresh ? "no-store" : "default" });
+      const fetchOpts = { cache: forceRefresh ? "no-store" : "default" };
+      if (forceRefresh) {
+        fetchOpts.credentials = "include";
+        if (window.DhpApi?.getAuthHeaders) {
+          fetchOpts.headers = window.DhpApi.getAuthHeaders();
+        }
+      }
+      const res = await fetch(url, fetchOpts);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
       if (!data?.ok || !Array.isArray(data.posts)) {
@@ -192,12 +199,7 @@ function initGaoOngDuNews(esc) {
       categories = Array.isArray(data.categories) ? data.categories : [];
 
       if (metaEl) {
-        const updatedTime = data.fetchedAt
-          ? new Date(data.fetchedAt).toLocaleTimeString("vi-VN", { hour: "2-digit", minute: "2-digit" })
-          : "";
-        metaEl.textContent = `Tự động tổng hợp ${allPosts.length} bài viết mới nhất từ 6 chuyên mục trên gaoongdu.vn${
-          updatedTime ? ` • Cập nhật lúc ${updatedTime}` : ""
-        }`;
+        metaEl.textContent = `Tự động tổng hợp ${allPosts.length} bài viết mới nhất từ 6 chuyên mục trên gaoongdu.vn`;
       }
 
       renderCategories();
@@ -207,7 +209,7 @@ function initGaoOngDuNews(esc) {
       }
     } catch {
       if (!allPosts.length) {
-        grid.innerHTML = `<div class="work-news-empty">Tạm thời chưa tải được tin mới từ gaoongdu.vn. Bạn có thể bấm <strong>🔄 Cập nhật</strong> hoặc mở trực tiếp <a href="https://gaoongdu.vn/blogs/news" target="_blank" rel="noopener noreferrer">gaoongdu.vn</a>.</div>`;
+        grid.innerHTML = `<div class="work-news-empty">Tạm thời chưa tải được tin mới từ gaoongdu.vn. Bạn có thể mở trực tiếp <a href="https://gaoongdu.vn/blogs/news" target="_blank" rel="noopener noreferrer">gaoongdu.vn</a>.</div>`;
       }
       if (metaEl && !allPosts.length) {
         metaEl.textContent = "Chưa kết nối được nguồn tin gaoongdu.vn lúc này.";
@@ -221,8 +223,29 @@ function initGaoOngDuNews(esc) {
     }
   }
 
+  const ADMIN_EMAIL = "dhphuc2212@gmail.com";
+
+  function syncAdminRefreshButton() {
+    if (!refreshBtn) return;
+    const auth = window.CalendarApi?.getAuthState?.();
+    const email = String(auth?.userEmail || "").trim().toLowerCase();
+    const isAdmin = Boolean(auth?.isLoggedIn && email === ADMIN_EMAIL);
+    refreshBtn.classList.toggle("hidden", !isAdmin);
+  }
+
   if (refreshBtn) {
+    syncAdminRefreshButton();
     refreshBtn.onclick = () => loadNews(true);
+  }
+  if (!window.__dhpWorkAuthListenerBound) {
+    window.__dhpWorkAuthListenerBound = true;
+    window.addEventListener("dhp:auth-updated", () => {
+      const btn = document.getElementById("workNewsRefreshBtn");
+      if (!btn) return;
+      const auth = window.CalendarApi?.getAuthState?.();
+      const email = String(auth?.userEmail || "").trim().toLowerCase();
+      btn.classList.toggle("hidden", !(auth?.isLoggedIn && email === ADMIN_EMAIL));
+    });
   }
   if (moreBtn) {
     moreBtn.onclick = () => {
