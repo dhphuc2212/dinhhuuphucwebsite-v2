@@ -1,6 +1,10 @@
 import { corsPreflight, jsonRes, randomId } from "../shared/http.js";
 import { resolveUserEmail } from "../shared/session.js";
-import { scheduleBackground } from "../shared/host-drive.js";
+import {
+  readUserJsonFromHostDrive,
+  scheduleBackground,
+  writeUserJsonToHostDrive
+} from "../shared/host-drive.js";
 import { detectSourceCategory, fetchBasicMetadata } from "./extractors.js";
 import {
   CLIENT_UPLOAD_CHUNK_BYTES,
@@ -49,7 +53,7 @@ const ALLOWED_MEDIA_MIMES = new Set([
 
 const PROBE_ALLOWED_HOST_RE = /^(?:(?:www|m|web|mbasic|vt|vm)\.)?(?:facebook\.com|fb\.watch|tiktok\.com|youtube\.com|youtu\.be)$/i;
 
-async function answerFromStoredBrainWithReasoning(question, memories, env) {
+async function answerFromStoredBrainWithReasoning(question, memories, env, history = []) {
   const contextBlocks = memories.map((m, idx) => {
     const srcLine = m.sourceUrl ? `Nguồn: ${m.sourceUrl}\n` : "";
     const catLine = m.category ? `Phân loại: ${m.category}\n` : "";
@@ -57,21 +61,31 @@ async function answerFromStoredBrainWithReasoning(question, memories, env) {
     return `[Mục #${idx + 1}: ${m.title}]\n${catLine}${srcLine}${tagLine}Nội dung đã lưu:\n${m.summary}`;
   });
 
+  const historyBlocks = Array.isArray(history)
+    ? history
+        .slice(-8)
+        .filter((h) => h && typeof h.text === "string" && h.text.trim())
+        .map((h) => `${h.role === "user" ? "Người dùng" : "Second Brain AI"}: ${h.text.trim().slice(0, 1200)}`)
+    : [];
+
   const systemInstruction = [
     "Bạn là Trợ lý Second Brain cá nhân trên dinhhuuphuc.com.",
-    "NỘI DUNG CỐT LÕI: Kho kiến thức đã lưu theo tài khoản Google của người dùng là nguồn dữ liệu chính để trả lời.",
+    "NỘI DUNG CỐT LỜI: Kho kiến thức đã lưu theo tài khoản Google của người dùng là nguồn dữ liệu chính để trả lời.",
     "CÁCH TƯ DUY & TRẢ LỜI:",
     "1. Khi người dùng hỏi về ý tưởng, video YouTube/TikTok, bài viết Facebook/Web hoặc ghi chú đã nạp: ưu tiên trả lời dựa trên các mục đã lưu, tổng hợp mạch lạc và trích rõ tiêu đề mục liên quan.",
-    "2. Khi người dùng hỏi về khả năng hệ thống: giải thích ngắn gọn rằng bạn có thể giúp lưu trữ và tự động phân tích ý tưởng, video YouTube, TikTok, bài viết web, ảnh chụp màn hình/audio/video tải lên và bài viết thu thập qua nút Lưu nhanh Facebook/TikTok. Không nhắc tới tên hạ tầng kỹ thuật hay tên mô hình AI nội bộ.",
-    "3. Khi thông tin thực tế hoàn toàn chưa có trong kho đã lưu: nói rõ chưa có trong Bộ Não Thứ 2 và không bịa đặt."
+    "2. Dựa vào lịch sử cuộc trò chuyện hiện tại (nếu có) để hiểu ngữ cảnh câu hỏi nối tiếp.",
+    "3. Khi thông tin thực tế hoàn toàn chưa có trong kho đã lưu: nói rõ chưa có trong Bộ Não Thứ 2 và không bịa đặt. Không nhắc tới tên hạ tầng kỹ thuật hay tên mô hình AI nội bộ."
   ].join("\n");
 
   const userPrompt = [
     "KHO KIẾN THỨC ĐÃ LƯU CỦA NGƯỜI DÙNG:",
     contextBlocks.length > 0 ? contextBlocks.join("\n\n---\n\n") : "(Kho đang trống)",
+    historyBlocks.length > 0 ? `\nLỊCH SỬ TRÒ CHUYỆN GẦN ĐÂY TRONG PHIÊN NÀY:\n${historyBlocks.join("\n")}` : "",
     "",
-    `CÂU HỎI CỦA NGƯỜI DÙNG: ${question}`
-  ].join("\n");
+    `CÂU HỎI HIỆN TẠI CỦA NGƯỜI DÙNG: ${question}`
+  ]
+    .filter((x) => x !== "")
+    .join("\n");
 
   if (env?.GEMINI_API_KEY) {
     for (const model of GEMINI_MODELS) {
@@ -449,10 +463,73 @@ export async function handleSecondBrainRoutes(pathname, request, env, ctx) {
     }
   }
 
+  if (pathname === "/api/brain/chats") {
+    const kvKey = `brain_chats:${email}`;
+
+    if (request.method === "GET") {
+      try {
+        const raw = await env.AUTH_SESSIONS.get(kvKey);
+        let threads = raw ? JSON.parse(raw)?.threads : null;
+        if (!Array.isArray(threads) || threads.length === 0) {
+          const backup = await readUserJsonFromHostDrive(email, "second-brain", "chat_history.json", env);
+          if (Array.isArray(backup?.threads) && backup.threads.length > 0) {
+            threads = backup.threads;
+            await env.AUTH_SESSIONS.put(
+              kvKey,
+              JSON.stringify({ version: 1, email, updatedAt: backup.updatedAt || new Date().toISOString(), threads })
+            );
+          }
+        }
+        return jsonRes({
+          authenticated: true,
+          email,
+          threads: Array.isArray(threads) ? threads : []
+        });
+      } catch {
+        return jsonRes({ authenticated: true, email, threads: [] });
+      }
+    }
+
+    if (request.method === "POST") {
+      try {
+        const body = await request.json();
+        const threads = Array.isArray(body.threads) ? body.threads.slice(0, 40) : [];
+        const sanitized = threads.map((t) => ({
+          id: String(t.id || randomId(8)).slice(0, 48),
+          title: String(t.title || "Phiên hỏi đáp mới").trim().slice(0, 120) || "Phiên hỏi đáp mới",
+          updatedAt: t.updatedAt || new Date().toISOString(),
+          messages: Array.isArray(t.messages)
+            ? t.messages.slice(-80).map((m) => ({
+                role: m.role === "user" ? "user" : "bot",
+                text: String(m.text || "").slice(0, 12000),
+                ts: m.ts || new Date().toISOString()
+              }))
+            : []
+        }));
+
+        const payload = {
+          version: 1,
+          email,
+          updatedAt: new Date().toISOString(),
+          threads: sanitized
+        };
+        await env.AUTH_SESSIONS.put(kvKey, JSON.stringify(payload));
+        scheduleBackground(ctx, writeUserJsonToHostDrive(email, "second-brain", "chat_history.json", payload, env));
+
+        return jsonRes({ ok: true, email, count: sanitized.length });
+      } catch {
+        return jsonRes({ error: "Không thể lưu lịch sử trò chuyện Second Brain." }, 500);
+      }
+    }
+
+    return jsonRes({ error: "Method Not Allowed" }, 405);
+  }
+
   if (pathname === "/api/brain/ask" && request.method === "POST") {
     try {
       const body = await request.json();
       const question = String(body.question || body.message || "").trim();
+      const history = Array.isArray(body.history) ? body.history.slice(-8) : [];
       if (!question) {
         return jsonRes({ error: "Vui lòng nhập câu hỏi cần tra cứu." }, 400);
       }
@@ -475,7 +552,7 @@ export async function handleSecondBrainRoutes(pathname, request, env, ctx) {
         matched = loaded.filter(Boolean);
       }
 
-      const { reply, provider } = await answerFromStoredBrainWithReasoning(question, matched, env);
+      const { reply, provider } = await answerFromStoredBrainWithReasoning(question, matched, env, history);
       return jsonRes({ ok: true, reply, provider, matchedCount: matched.length });
     } catch {
       return jsonRes({ error: "Không thể tra cứu Bộ não thứ 2 lúc này." }, 500);

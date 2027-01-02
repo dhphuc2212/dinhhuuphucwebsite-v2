@@ -139,13 +139,24 @@
           <h3 class="sb-panel-title" style="margin:0;">2. Hỏi đáp từ Bộ Não Thứ 2</h3>
           <p class="sb-chat-hint">Hỏi lại bất cứ ý tưởng, video YouTube/TikTok hay bài Facebook nào bạn đã nạp ở mục 1.</p>
         </div>
-        <button type="button" id="sbClearChatBtn" class="btn btn-outline btn-sm">Làm mới chat</button>
+        <button type="button" id="sbNewThreadBtn" class="btn btn-primary btn-sm">＋ Phiên mới</button>
       </div>
+
+      <div id="sbChatThreadsBar" class="sb-thread-bar">
+        <select id="sbThreadSelect" class="dhp-brain-input sb-thread-select" aria-label="Chọn phiên trò chuyện Second Brain">
+          <option value="">💬 Phiên hỏi đáp mới</option>
+        </select>
+        <div class="sb-thread-actions">
+          <button type="button" id="sbRenameThreadBtn" class="btn btn-outline btn-sm" title="Đổi tên phiên chat này">✏️</button>
+          <button type="button" id="sbDeleteThreadBtn" class="btn btn-outline btn-sm" title="Xóa phiên chat này">🗑️</button>
+        </div>
+      </div>
+      <div id="sbChatSyncStatus" class="sb-chat-sync-note">Đăng nhập Google để lưu lịch sử các phiên hỏi đáp của bạn.</div>
 
       <div id="sbChatMessages" class="chat-messages sb-chat-box">
         <div class="chat-row bot">
           <span class="chat-sender">Second Brain AI</span>
-          <div class="chat-bubble bot">Chào bạn! Bạn có thể gõ ý tưởng, dán link YouTube/TikTok/Web, dùng nút Lưu nhanh Facebook/TikTok hoặc dán ảnh chụp màn hình ở khung Nạp kiến thức — sau đó hỏi tôi bất kỳ điều gì từ kho tri thức của bạn tại đây.</div>
+          <div class="chat-bubble bot">Chào bạn! Bạn có thể gõ ý tưởng, dán link YouTube/TikTok/Facebook/Web hoặc tải video/ảnh ở khung Nạp kiến thức — sau đó hỏi tôi bất kỳ điều gì từ kho tri thức của bạn tại đây.</div>
         </div>
       </div>
 

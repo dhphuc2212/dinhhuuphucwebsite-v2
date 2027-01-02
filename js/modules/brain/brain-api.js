@@ -142,6 +142,17 @@ window.SecondBrainApi = (function () {
     };
   }
 
+  async function listChatThreads() {
+    return window.DhpApi.request("/api/brain/chats");
+  }
+
+  async function saveChatThreads(threads = []) {
+    return window.DhpApi.request("/api/brain/chats", {
+      method: "POST",
+      body: JSON.stringify({ threads })
+    });
+  }
+
   return {
     checkHealth,
     listItems,
@@ -151,6 +162,8 @@ window.SecondBrainApi = (function () {
     updateItem,
     askBrain,
     deleteItem,
-    uploadLargeMedia
+    uploadLargeMedia,
+    listChatThreads,
+    saveChatThreads
   };
 })();

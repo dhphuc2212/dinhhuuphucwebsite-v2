@@ -3,7 +3,8 @@ window.SecondBrainManager = (function () {
   const INLINE_MEDIA_LIMIT_BYTES = 4 * 1024 * 1024; // ≤4MB images/PDFs go inline; videos/audio & larger files stream in 4MB chunks
 
   let itemsCache = [];
-  let sbHistory = [];
+  let chatThreads = [];
+  let activeThreadId = "";
   let isAuthenticated = false;
   let isSending = false;
   let isIngesting = false;
@@ -293,7 +294,124 @@ window.SecondBrainManager = (function () {
     });
   }
 
-  function appendChatBubble(role, text) {
+  const DEFAULT_WELCOME_MSG =
+    "Chào bạn! Bạn có thể gõ ý tưởng, dán link YouTube/TikTok/Facebook/Web hoặc tải video/ảnh ở khung Nạp kiến thức — sau đó hỏi tôi bất kỳ điều gì từ kho tri thức của bạn tại đây.";
+
+  function setChatSyncNote(text, synced = false) {
+    const el = document.getElementById("sbChatSyncStatus");
+    if (!el) return;
+    el.textContent = text;
+    el.classList.toggle("is-synced", Boolean(synced));
+  }
+
+  function makeThreadId() {
+    return "sb_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 6);
+  }
+
+  function getActiveThread() {
+    return chatThreads.find((t) => t.id === activeThreadId) || null;
+  }
+
+  function ensureActiveThread(seedTitle = "Phiên hỏi đáp mới") {
+    let thread = getActiveThread();
+    if (!thread) {
+      thread = {
+        id: makeThreadId(),
+        title: String(seedTitle || "Phiên hỏi đáp mới").trim().slice(0, 80) || "Phiên hỏi đáp mới",
+        updatedAt: new Date().toISOString(),
+        messages: []
+      };
+      chatThreads.unshift(thread);
+      activeThreadId = thread.id;
+    }
+    return thread;
+  }
+
+  function formatShortThreadDate(iso) {
+    if (!iso) return "";
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return "";
+    return d.toLocaleDateString("vi-VN", { day: "2-digit", month: "2-digit" });
+  }
+
+  function renderThreadSelector() {
+    const sel = document.getElementById("sbThreadSelect");
+    const renameBtn = document.getElementById("sbRenameThreadBtn");
+    const deleteBtn = document.getElementById("sbDeleteThreadBtn");
+    if (!sel) return;
+
+    if (!chatThreads.length) {
+      sel.innerHTML = `<option value="">💬 Phiên hỏi đáp mới</option>`;
+      sel.value = "";
+      if (renameBtn) renameBtn.disabled = true;
+      if (deleteBtn) deleteBtn.disabled = true;
+      return;
+    }
+
+    sel.innerHTML = chatThreads
+      .map((t) => {
+        const count = Array.isArray(t.messages) ? t.messages.length : 0;
+        const dt = formatShortThreadDate(t.updatedAt);
+        const meta = [count ? `${count} tin` : "Mới", dt].filter(Boolean).join(" • ");
+        return `<option value="${esc(t.id)}">💬 ${esc(t.title || "Phiên hỏi đáp")} (${esc(meta)})</option>`;
+      })
+      .join("");
+
+    if (!chatThreads.some((t) => t.id === activeThreadId)) {
+      activeThreadId = chatThreads[0].id;
+    }
+    sel.value = activeThreadId;
+    if (renameBtn) renameBtn.disabled = false;
+    if (deleteBtn) deleteBtn.disabled = false;
+  }
+
+  async function saveReplyToBrain(replyText, btnEl) {
+    if (!isAuthenticated) {
+      setFeedback("Vui lòng đăng nhập Google để lưu câu trả lời vào Bộ Não Thứ 2.", "error");
+      return;
+    }
+    const cleanText = String(replyText || "").trim();
+    if (!cleanText) return;
+    if (btnEl) {
+      btnEl.disabled = true;
+      btnEl.textContent = "Đang lưu...";
+    }
+    try {
+      const thread = getActiveThread();
+      const firstLine = cleanText.split(/\r?\n/).find((l) => l.trim().length > 4) || "";
+      const title = (thread?.title && thread.title !== "Phiên hỏi đáp mới"
+        ? `Tổng hợp AI: ${thread.title}`
+        : firstLine.replace(/^[#*\-\d.\s]+/, "").slice(0, 80) || "Ghi chú từ Second Brain AI"
+      ).slice(0, 120);
+      const data = await window.SecondBrainApi.saveManual({
+        title,
+        category: "idea",
+        sourceUrl: "",
+        summary: cleanText,
+        tags: ["ai-tong-hop"]
+      });
+      if (data && data.ok) {
+        if (btnEl) btnEl.textContent = "✅ Đã lưu vào kho";
+        setFeedback(`📌 Đã lưu vào kho tri thức: ${title}`, "success");
+        await fetchBrainList();
+        renderList(document.getElementById("dhpBrainSearchInput")?.value || "");
+      } else {
+        if (btnEl) {
+          btnEl.disabled = false;
+          btnEl.textContent = "📌 Lưu vào kho";
+        }
+        setFeedback(data?.error || "Không thể lưu câu trả lời lúc này.", "error");
+      }
+    } catch {
+      if (btnEl) {
+        btnEl.disabled = false;
+        btnEl.textContent = "📌 Lưu vào kho";
+      }
+      setFeedback("Lỗi kết nối khi lưu vào kho tri thức.", "error");
+    }
+  }
+
+  function appendChatBubble(role, text, { allowSave = false } = {}) {
     const box = document.getElementById("sbChatMessages");
     if (!box) return;
     const isUser = role === "user";
@@ -304,8 +422,137 @@ window.SecondBrainManager = (function () {
       <span class="chat-sender">${esc(senderText)}</span>
       <div class="chat-bubble ${isUser ? "user" : "bot"}">${esc(text)}</div>
     `;
+    if (!isUser && allowSave && isAuthenticated) {
+      const tools = document.createElement("div");
+      tools.className = "sb-reply-tools";
+      const saveBtn = document.createElement("button");
+      saveBtn.type = "button";
+      saveBtn.className = "sb-save-reply-btn";
+      saveBtn.textContent = "📌 Lưu vào kho";
+      saveBtn.onclick = () => saveReplyToBrain(text, saveBtn);
+      tools.appendChild(saveBtn);
+      row.appendChild(tools);
+    }
     box.appendChild(row);
     box.scrollTop = box.scrollHeight;
+  }
+
+  function renderActiveThreadMessages() {
+    const box = document.getElementById("sbChatMessages");
+    if (!box) return;
+    box.innerHTML = "";
+    const thread = getActiveThread();
+    const msgs = Array.isArray(thread?.messages) ? thread.messages : [];
+    if (msgs.length === 0) {
+      appendChatBubble("bot", DEFAULT_WELCOME_MSG, { allowSave: false });
+      return;
+    }
+    msgs.forEach((m) => {
+      appendChatBubble(m.role === "user" ? "user" : "bot", m.text || "", {
+        allowSave: m.role !== "user"
+      });
+    });
+  }
+
+  async function persistChatThreads() {
+    if (!isAuthenticated) return;
+    try {
+      setChatSyncNote("Đang lưu lịch sử trò chuyện...", false);
+      const nonEmpty = chatThreads.filter((t) => Array.isArray(t.messages) && t.messages.length > 0);
+      const res = await window.SecondBrainApi.saveChatThreads(nonEmpty);
+      if (res && res.ok) {
+        setChatSyncNote(`☁️ Đã lưu ${nonEmpty.length} phiên hỏi đáp theo tài khoản Google`, true);
+      } else {
+        setChatSyncNote("Chưa đồng bộ được lịch sử trò chuyện lúc này.", false);
+      }
+    } catch {
+      setChatSyncNote("Lỗi kết nối khi lưu lịch sử trò chuyện.", false);
+    }
+  }
+
+  async function loadChatThreads() {
+    if (!isAuthenticated) {
+      chatThreads = [];
+      activeThreadId = "";
+      renderThreadSelector();
+      renderActiveThreadMessages();
+      setChatSyncNote("Đăng nhập Google để lưu lịch sử các phiên hỏi đáp của bạn.", false);
+      return;
+    }
+
+    setChatSyncNote("Đang tải lịch sử các phiên hỏi đáp...", false);
+    try {
+      const data = await window.SecondBrainApi.listChatThreads();
+      if (data && data.authenticated && Array.isArray(data.threads)) {
+        chatThreads = data.threads.map((t) => ({
+          id: t.id || makeThreadId(),
+          title: t.title || "Phiên hỏi đáp",
+          updatedAt: t.updatedAt || new Date().toISOString(),
+          messages: Array.isArray(t.messages) ? t.messages : []
+        }));
+        chatThreads.sort((a, b) => Date.parse(b.updatedAt || 0) - Date.parse(a.updatedAt || 0));
+        if (chatThreads.length > 0) {
+          if (!chatThreads.some((t) => t.id === activeThreadId)) {
+            activeThreadId = chatThreads[0].id;
+          }
+          setChatSyncNote(`☁️ Đã đồng bộ ${chatThreads.length} phiên hỏi đáp theo tài khoản Google`, true);
+        } else {
+          activeThreadId = "";
+          setChatSyncNote("☁️ Sẵn sàng lưu tự động lịch sử hỏi đáp theo tài khoản Google", true);
+        }
+      } else {
+        chatThreads = [];
+        activeThreadId = "";
+        setChatSyncNote("Đăng nhập Google để lưu lịch sử các phiên hỏi đáp của bạn.", false);
+      }
+    } catch {
+      setChatSyncNote("Chưa tải được lịch sử trò chuyện cũ lúc này.", false);
+    }
+    renderThreadSelector();
+    renderActiveThreadMessages();
+  }
+
+  function startNewChatThread() {
+    const existingEmpty = chatThreads.find((t) => !t.messages || t.messages.length === 0);
+    if (existingEmpty) {
+      activeThreadId = existingEmpty.id;
+    } else {
+      const fresh = {
+        id: makeThreadId(),
+        title: "Phiên hỏi đáp mới",
+        updatedAt: new Date().toISOString(),
+        messages: []
+      };
+      chatThreads.unshift(fresh);
+      activeThreadId = fresh.id;
+    }
+    renderThreadSelector();
+    renderActiveThreadMessages();
+    document.getElementById("sbChatInput")?.focus();
+  }
+
+  async function renameActiveThread() {
+    const thread = getActiveThread();
+    if (!thread) return;
+    const next = window.prompt("Nhập tên mới cho phiên trò chuyện này:", thread.title || "");
+    if (next === null) return;
+    const clean = next.trim().slice(0, 120);
+    if (!clean) return;
+    thread.title = clean;
+    thread.updatedAt = new Date().toISOString();
+    renderThreadSelector();
+    await persistChatThreads();
+  }
+
+  async function deleteActiveThread() {
+    const thread = getActiveThread();
+    if (!thread) return;
+    if (!window.confirm(`Xóa phiên trò chuyện "${thread.title}"?`)) return;
+    chatThreads = chatThreads.filter((t) => t.id !== thread.id);
+    activeThreadId = chatThreads[0]?.id || "";
+    renderThreadSelector();
+    renderActiveThreadMessages();
+    await persistChatThreads();
   }
 
   async function handleQuickIngestSubmit(e) {
@@ -461,9 +708,24 @@ window.SecondBrainManager = (function () {
       sendBtn.textContent = "Đang tìm...";
     }
 
+    const thread = ensureActiveThread(message.slice(0, 60));
+    const isFirstMsg = !thread.messages || thread.messages.length === 0;
+    if (isFirstMsg) {
+      if (!thread.title || thread.title === "Phiên hỏi đáp mới") {
+        thread.title = message.slice(0, 60) + (message.length > 60 ? "…" : "");
+      }
+      const box = document.getElementById("sbChatMessages");
+      if (box) box.innerHTML = "";
+    }
+
+    const recent = (thread.messages || []).slice(-8);
+    const nowIso = new Date().toISOString();
+    thread.messages.push({ role: "user", text: message, ts: nowIso });
+    thread.updatedAt = nowIso;
+    // Move active thread to top of list
+    chatThreads = [thread, ...chatThreads.filter((t) => t.id !== thread.id)];
+    renderThreadSelector();
     appendChatBubble("user", message);
-    const recent = sbHistory.slice(-8);
-    sbHistory.push({ role: "user", text: message });
 
     try {
       const data = await window.SecondBrainApi.askBrain(message, recent);
@@ -471,10 +733,16 @@ window.SecondBrainManager = (function () {
         (data && data.reply) ||
         (data && data.error) ||
         "Thông tin này hiện chưa có trong kho Bộ Não Thứ 2 của bạn.";
-      sbHistory.push({ role: "bot", text: reply });
-      appendChatBubble("bot", reply);
+      const replyTs = new Date().toISOString();
+      thread.messages.push({ role: "bot", text: reply, ts: replyTs });
+      thread.updatedAt = replyTs;
+      renderThreadSelector();
+      appendChatBubble("bot", reply, { allowSave: Boolean(data && data.reply) });
+      if (isAuthenticated && data && data.ok) {
+        await persistChatThreads();
+      }
     } catch {
-      appendChatBubble("bot", "Lỗi kết nối khi tra cứu Bộ Não Thứ 2. Bạn thử lại nhé!");
+      appendChatBubble("bot", "Lỗi kết nối khi tra cứu Bộ Não Thứ 2. Bạn thử lại nhé!", { allowSave: false });
     } finally {
       isSending = false;
       if (sendBtn) {
@@ -614,16 +882,22 @@ window.SecondBrainManager = (function () {
     const chatForm = document.getElementById("sbChatForm");
     if (chatForm) chatForm.onsubmit = handleBrainChatSubmit;
 
-    const clearBtn = document.getElementById("sbClearChatBtn");
-    if (clearBtn) {
-      clearBtn.onclick = () => {
-        sbHistory = [];
-        const box = document.getElementById("sbChatMessages");
-        if (box) {
-          box.innerHTML = `<div class="chat-row bot"><span class="chat-sender">Second Brain AI</span><div class="chat-bubble bot">Đã làm mới phiên hỏi-đáp. Bạn muốn tra cứu thông tin nào trong kho đã lưu?</div></div>`;
-        }
+    const newThreadBtn = document.getElementById("sbNewThreadBtn");
+    if (newThreadBtn) newThreadBtn.onclick = startNewChatThread;
+
+    const threadSelect = document.getElementById("sbThreadSelect");
+    if (threadSelect) {
+      threadSelect.onchange = (e) => {
+        activeThreadId = e.target.value || "";
+        renderActiveThreadMessages();
       };
     }
+
+    const renameBtn = document.getElementById("sbRenameThreadBtn");
+    if (renameBtn) renameBtn.onclick = renameActiveThread;
+
+    const deleteBtn = document.getElementById("sbDeleteThreadBtn");
+    if (deleteBtn) deleteBtn.onclick = deleteActiveThread;
 
     window.SecondBrainBookmarklet?.bindBookmarkletUI?.(setFeedback);
   }
@@ -635,6 +909,7 @@ window.SecondBrainManager = (function () {
       if (!document.getElementById("sbAccountStatus")) return;
       await fetchBrainList();
       renderList(document.getElementById("dhpBrainSearchInput")?.value || "");
+      await loadChatThreads();
     });
   }
 
@@ -645,6 +920,7 @@ window.SecondBrainManager = (function () {
     renderMediaChip();
     await fetchBrainList();
     renderList("");
+    await loadChatThreads();
     await processPendingBookmarkletCapture();
   }
 
